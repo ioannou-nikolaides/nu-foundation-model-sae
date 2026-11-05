@@ -1,0 +1,79 @@
+# Expansion x sparsity (k) sweep — select the dictionary expansion factor and k.
+#
+# Motivation: a small dictionary can have no dead latents yet still contain
+# high-density latents (firing on a large fraction of events), which may mean it is too
+# small or not sparse enough. This sweep varies ONLY expansion and k; all AuxK hyperparameters,
+# lr, seed, epochs are pinned to the reference-dictionary config (reference_dictionary.yaml)
+# so the comparison is clean.
+#
+# Selection is on concept-INDEPENDENT intrinsic metrics, not on any single
+# concept AUROC. Primary signals (see eval.py):
+#   - feature density: frac_dense_gt_10pct / _50pct   (lower = more specialized)
+#   - dictionary utilization: effective_alive_latents, alive_gt_1pct, dead_latents
+#   - decoder geometry: decoder_cos_max_mean / _p95, frac_decoder_cos_gt_0p9
+#       (higher = more feature splitting / redundancy)
+#   - reconstruction (saturated, report-only): val_r2_raw/_norm, fid_recovered
+#   - shrinkage: l2_ratio
+#
+# Grid: 3 expansions x 3 k = 9 runs at layer 8, seed 1. ~4 min/run from cache.
+# Saved models enable a post-hoc concept-AUROC check on the winner.
+
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir:   ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/sae_arch_sweep_per_layer
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  timestamp_subdir: false   # array sets a per-task entry dir; keep paths deterministic
+
+activations:
+  train_split:     sae_train
+  val_split:       sae_reconstruction_val
+  use_cache:       true
+  data_batch_size: 256
+  n_batches:       512
+  val_frac:        0.2
+
+sae:
+  layers:           [8]
+  k_values:         [8, 16, 32]
+  expansion_values: [2.0, 4.0, 8.0]
+  lr_values:        [3.0e-4]
+  seeds:            [1]
+  sae_mode:         batchtopk
+  aux_k:            512
+  aux_coef:         0.03125
+  dead_steps_threshold: 256       # final-SAE winner; held prespecified
+  encoder_init_decoder: true
+
+training:
+  epochs:          150
+  sae_batch_size:  512
+  weight_decay:    0.0
+  adam_beta1:      0.0
+  log_interval:    0
+
+fidelity:
+  enabled:    true
+  split:      sae_reconstruction_val
+  events:     2048
+  batch_size: 256
+
+physics_targets: [direction_xyz, charge, n_hits]
+
+objective:
+  min_r2_raw:                  0.97
+  min_r2_norm:                 0.94
+  min_alive_gt_1pct:           64
+  min_alive_frac:              0.10
+  min_effective_alive_latents: 64.0
+  min_topk_saturated_frac:     0.95
+
+save_models: false   # sweep: keep metrics only, retrain final after selection
+
+smoke:
+  enabled: false
+  samples: 256
+  dim:     32
+  activation_seed: 123

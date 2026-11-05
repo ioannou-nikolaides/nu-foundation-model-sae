@@ -1,0 +1,104 @@
+device: auto
+
+experiment_name: latent_195_auxiliary_dominated_validation
+latent_id: 195
+concept_name: auxiliary_dominated_dominated
+
+# exp=4 final SAE (reference dictionary). Dominant auxiliary-strong feature.
+# Isolation:
+#   AUROC = 0.832, delta = 1.103, top-1% enrichment = 7.07x
+#   firing rate = 0.493, min_control_auroc = 0.827, survives_controls = True
+# Response profile:
+#   cts = -0.113, ams = 0.709, css = 1.00 (auxiliary-monotonic)
+# Latent 195 survives matched controls in the strict aux contrast. It is dense (fires on 49% of events) — validation will check whether
+# the survival is genuine or driven by a residual confound.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/latent_195_auxiliary_dominated_validation
+  timestamp_subdir: true
+
+activations:
+  layer: 8
+  split: concept_test        # paper-grade disjoint split
+  use_cache: true
+  n_batches: 512
+  data_batch_size: 256
+  random_seed: 123
+
+positive_class:
+  name: auxiliary_dominated_f90_auxiliary_charge_fraction_80
+  cuts:
+    f_aux_min: 0.90
+    q_aux_min: 0.80
+
+negative_class:
+  name: clean_f05_q05
+  cuts:
+    f_aux_max: 0.05
+    q_aux_max: 0.05
+
+controls:
+  match_on:
+    - n_pulses
+    - total_charge
+    - zenith
+  optional_match_on:
+    - azimuth
+    - n_non_aux
+  random_seed: 123
+  quantile_bins: 8
+  min_per_class_per_bin: 5
+
+artifact_checks:
+  variables:
+    - f_aux
+    - q_aux
+    - n_pulses
+    - total_charge
+    - zenith
+    - azimuth
+    - n_aux
+    - n_non_aux
+    - angular_error
+    - padding_fraction
+    - original_n_pulses
+  prespecified_length_checks:
+    - 127
+  n_pulses_bins:
+    - [0, 32]
+    - [33, 64]
+    - [65, 96]
+    - [97, 127]
+
+top_event_inspection:
+  top_k:
+    - 50
+    - 100
+
+bootstrap:
+  enabled: true
+  n_bootstrap: 1000
+  random_seed: 123
+
+causal_ablation:
+  split: causal_test
+  enabled: true
+  latent_id: 195
+  replacement: zero
+  n_fidelity_events: 8192
+  control_latents:
+    mode: matched_firing_rate
+    n: 20
+  report_subsets:
+    - auxiliary_dominated_f90_auxiliary_charge_fraction_80
+    - clean_f05_q05
+    - all_events
+
+thresholds:
+  min_survival_auroc: 0.65
+
+plots:
+  enabled: true

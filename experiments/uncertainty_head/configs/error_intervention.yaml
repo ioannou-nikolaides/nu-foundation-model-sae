@@ -1,0 +1,15 @@
+device: auto
+experiment_name: error_predictive_causal
+
+# Conditional causal step: only runs (per compare_error_readouts.py's own
+# criterion) if >=1 latent survived held-out validation under ALL evaluable
+# control schemes. Single-latent zeroing on causal_test with fixed criteria
+# (Delta_positive >= 0.05 deg, z >= 2, selectivity z >= 2 vs 20
+# firing-rate-matched controls). The control pool uses the DENSITY-based
+# exclusion (firing rate > 0.30 OR
+# top-decile mean nonzero activation), not the chms/ams shape filter.
+
+causal_ablation:
+  n_controls: 20
+  density_firing_rate_threshold: 0.30
+  density_top_decile_frac: 0.90

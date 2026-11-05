@@ -1,0 +1,13 @@
+controls:
+  enabled: true
+  random_seed: 123
+  quantile_bins: 8
+  min_per_class_per_bin: 5
+  specs:
+    n_pulses: [n_pulses]
+    total_charge: [total_charge]
+    zenith: [zenith]
+    n_non_aux: [n_non_aux]
+    size_charge: [n_pulses, total_charge]
+    size_charge_zenith: [n_pulses, total_charge, zenith]
+

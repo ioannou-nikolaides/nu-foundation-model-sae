@@ -1,0 +1,36 @@
+device: auto
+experiment_name: functionally_trained_sweep
+
+# Output-preserving dictionary robustness sweep. Architecture (exp=4, k=16 primary) inherited from the
+# canonical activation SAE by design, so that only the objective differs. This sweep
+# varies TRAINING REGIME (lr/k/expansion) + an anchored-loss variant; the grid is
+# defined in compare_objectives.py:resolve_runs. Robustness study only: train on
+# sae_train, characterize on sae_reconstruction_val, concept readout on concept_dev.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/functionally_trained_sae/sweep
+
+sae:
+  layer: 8
+  aux_k: 512
+  aux_coef: 0.03125
+  dead_steps_threshold: 256
+  sae_mode: topk               # per-sample TopK (the forced fix; L0 pins at k)
+  encoder_init_decoder: true
+
+training:
+  epochs: 150
+  sae_batch_size: 512
+  lr: 1.0e-4                    # base ( value); functionally_preserving_variant-R3 sweep {0.3x,1x,3x}
+  weight_decay: 1.0e-4
+  grad_clip_norm: 1.0
+  adam_beta1: 0.0
+  early_stop_patience: 40
+  log_interval: 10
+
+activations:
+  data_batch_size: 256
+  random_seed: 123

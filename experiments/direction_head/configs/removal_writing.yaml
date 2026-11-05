@@ -1,0 +1,100 @@
+device: auto
+experiment_name: removal_writing_clean_aux
+
+# Writing experiments: auxiliary -> clean (invariance check), clean -> auxiliary
+# (mirror), and no-op checks. SAE: exp=4/k16/L8 CLS, seed1 canonical
+# checkpoint (reference_dictionary). All causal numbers from causal_test only; concept_dev
+# is used ONLY to compute donor activation levels (median nonzero activation
+# of the target latent among donor-class events).
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/removal_writing/clean_aux
+
+activations:
+  layer: 8
+  data_batch_size: 256
+  random_seed: 123
+  use_cache: true
+
+causal_ablation:
+  split: causal_test
+  n_fidelity_events: null   # null -> full causal_test window (19,712 events)
+
+controls:
+  n: 20
+  random_seed: 42
+  # Pure density criterion (not the chms/ams response-shape filter, which
+  # leaks dense latents 846/142/9/695/88 into control pools).
+  density_firing_rate_threshold: 0.30
+  density_top_decile_frac: 0.90
+
+thresholds:
+  min_effect_deg: 0.05
+  min_control_z: 2.0
+  sanity_noop_floor_deg: 0.05
+
+classes:
+  clean: {f_aux_max: 0.05, q_aux_max: 0.05}
+  auxiliary_dominated: {f_aux_min: 0.80, q_aux_min: 0.80}
+
+# Dense clean-core sub-family from the family ablation: 5 latents.
+clean_core_latents: [174, 418, 640, 751, 761]
+
+experiments:
+  # --- no-op checks: write a latent to its OWN class's donor level on
+  # its OWN class -- writing the typical value into typical events should do
+  # essentially nothing. Validates donor-level computation + the write-mode hook.
+  - name: sanity_640_clean_noop
+    recipient: clean
+    donor: clean
+    targets: [640]
+    is_sanity: true
+  - name: sanity_195_aux_noop
+    recipient: auxiliary_dominated
+    donor: auxiliary_dominated
+    targets: [195]
+    is_sanity: true
+
+  # --- auxiliary -> clean writing ---
+  - name: E1_640_to_clean
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: [640]
+  - name: E1_640_to_clean_full_swap
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: [640]
+    extra_zero: [195]
+  - name: E1_640_1006_to_clean
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: [640, 1006]
+  - name: E1_640_1006_to_clean_full_swap
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: [640, 1006]
+    extra_zero: [195]
+  - name: E1_clean_core_to_clean
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: clean_core
+  - name: E1_clean_core_to_clean_full_swap
+    recipient: auxiliary_dominated
+    donor: clean
+    targets: clean_core
+    extra_zero: [195]
+
+  # --- clean -> auxiliary writing (mirror) ---
+  - name: E2_195_to_aux
+    recipient: clean
+    donor: auxiliary_dominated
+    targets: [195]
+  - name: E2_195_to_aux_full_swap
+    recipient: clean
+    donor: auxiliary_dominated
+    targets: [195]
+    extra_zero: [640, 1006]

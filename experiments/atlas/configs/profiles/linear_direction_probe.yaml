@@ -1,0 +1,25 @@
+device: auto
+
+experiment_name: direction_probe_ceiling
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/direction_probe_ceiling
+  timestamp_subdir: true
+
+activations:
+  data_batch_size: 256
+  random_seed: 123
+
+# Linear/ridge ceiling for the true neutrino direction target. Full layer sweep
+# (0 = post-embedding, 1..8 = transformer-block outputs) gives the layer-wise
+# justification for analyzing the final-block CLS state.
+probe:
+  layers: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  ridge_alpha: 1.0
+  train_split: concept_dev
+  test_split: concept_test
+
+smoke:
+  max_events: 512

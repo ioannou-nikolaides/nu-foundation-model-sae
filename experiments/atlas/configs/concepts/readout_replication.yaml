@@ -1,0 +1,33 @@
+device: auto
+experiment_name: cross_seed_replication_clean_auxiliary
+random_seed: 123
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/cross_seed
+
+activations:
+  layer: 8
+  data_batch_size: 256
+  random_seed: 123
+
+causal_ablation:
+  # Fixed 8,192-event causal sample. It is required to reproduce the seed-1
+  # shifts of +0.057 / +0.156 deg.
+  n_events: 8192
+  rng_replay_advance_split: concept_test
+
+seeds:
+  - display_seed: 1
+    checkpoint_seed: 1
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  - display_seed: 2
+    checkpoint_seed: 0
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed2.pt
+  - display_seed: 3
+    checkpoint_seed: 2
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed3.pt
+  - display_seed: 4
+    checkpoint_seed: 3
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed4.pt

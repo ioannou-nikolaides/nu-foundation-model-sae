@@ -1,0 +1,80 @@
+device: auto
+
+experiment_name: family_level_joint_sae_latent_ablation
+concept_name: clean_auxiliary_family_causal_test
+random_seed: 123
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/response_scores.csv
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/family_ablation
+  timestamp_subdir: true
+
+activations:
+  layer: 8
+  data_batch_size: 256
+  random_seed: 123
+
+classes:
+  clean:
+    name: clean_events
+    cuts:
+      f_aux_max: 0.05
+      q_aux_max: 0.05
+  auxiliary_dominated:
+    name: auxiliary_dominated_events
+    cuts:
+      f_aux_min: 0.80
+      q_aux_min: 0.80
+
+family_definitions:
+  clean_ams_max: -0.85
+  aux_ams_min: 0.85
+  clean_core_min_firing_rate: 0.05
+  charge_tracking_chms_min: 0.85
+  explicit_excluded_latents: [973]
+  profile_firing_variable: f_aux
+  # No second control-surviving auxiliary latent is known for exp=4. Add one
+  # here if it can be established without using causal_test.
+  aux_pair_extra_latents: []
+
+causal_ablation:
+  split: causal_test
+  # Null means exhaust the split window: [980k, 1000k), ~19,712 effective events.
+  n_fidelity_events:
+  replacement: zero
+
+controls:
+  n_control_sets: 20
+  n_firing_rate_bins: 10
+
+thresholds:
+  min_positive_delta_deg: 0.05
+  min_control_z: 2.0
+
+sanity_checks:
+  enabled: true
+  # Single-latent causal numbers use the first 8192
+  # causal_test events, drawn after the feature-validation runner has iterated
+  # concept_test (see rng_replay). The family ablations above still exhaust causal_test.
+  n_events: 8192
+  rng_replay:
+    advance_split: concept_test
+  fail_on_mismatch: true
+  single_latent_tolerance_deg: 0.01
+  full_dictionary_tolerance_deg: 5.0
+  full_dictionary: true
+  custom_subsets:
+    auxiliary_dominated_f90_auxiliary_charge_fraction_80:
+      cuts:
+        f_aux_min: 0.90
+        q_aux_min: 0.80
+  single_latents:
+    - latent: 640
+      subset: clean_events
+      expected_delta_deg: 0.057
+    - latent: 195
+      subset: auxiliary_dominated_f90_auxiliary_charge_fraction_80
+      expected_delta_deg: 0.156

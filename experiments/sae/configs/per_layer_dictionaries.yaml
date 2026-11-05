@@ -1,0 +1,69 @@
+# Per-layer SAE bank: single selected config trained on the full sae_train
+# split, monitored on the disjoint sae_reconstruction_val split, model saved.
+#
+# Config selected by the AuxK hyperparameter sweep on 750k training events: aux_coef=0.03125,
+# dead_steps_threshold=256, aux_k=512. The sweep showed dead_steps=256 is best
+# (0 dead, eff_alive 254, val_r2_raw 0.99310); raising it hurts (8192->7 dead,
+# 16384->125 dead), so the a-priori ~7x rescale was not applied. epochs=150
+# (reconstruction R2 is saturated; each run takes ~4 min from cached activations).
+
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir:   ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/per_layer_dictionaries
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  timestamp_subdir: false
+
+activations:
+  train_split:     sae_train
+  val_split:       sae_reconstruction_val
+  use_cache:       true
+  data_batch_size: 256
+  n_batches:       512
+  val_frac:        0.2
+
+sae:
+  layers:           [0, 1, 2, 3, 4, 5, 6, 7, 8]   # per-layer SAE bank (override with --layers per array task)
+  k_values:         [16]
+  expansion_values: [4.0]   # chosen by the expansion x k sweep;
+                            # seed-robust at expansion 4
+  lr_values:        [3.0e-4]
+  seeds:            [1]
+  sae_mode:         batchtopk
+  aux_k:            512
+  aux_coef:         0.03125
+  dead_steps_threshold: 256       # hyperparameter-sweep winner at 750k (best eff_alive & r2)
+  encoder_init_decoder: true
+
+training:
+  epochs:          150            # r2 saturated; ~4 min/run from cache
+  sae_batch_size:  512
+  weight_decay:    0.0
+  adam_beta1:      0.0
+  log_interval:    0
+
+fidelity:
+  enabled:    true
+  split:      sae_reconstruction_val
+  events:     2048
+  batch_size: 256
+
+physics_targets: [direction_xyz, charge, n_hits]
+
+objective:
+  min_r2_raw:                  0.97
+  min_r2_norm:                 0.94
+  min_alive_gt_1pct:           64
+  min_alive_frac:              0.10
+  min_effective_alive_latents: 64.0
+  min_topk_saturated_frac:     0.95
+
+save_models: true
+
+smoke:
+  enabled: false
+  samples: 256
+  dim:     32
+  activation_seed: 123

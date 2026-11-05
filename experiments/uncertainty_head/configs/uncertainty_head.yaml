@@ -1,0 +1,99 @@
+device: auto
+experiment_name: uncertainty_head
+
+# Per-event uncertainty head at L8 CLS. Guarded caches, consistency checks,
+# two candidate heads, held-out evaluation, and physics curve, plus the
+# uncertainty MLP selection_efficiency/readout_span checks.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  activation_sae: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  pca_model: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pca_model_layer8.npz
+
+layer: 8
+data_batch_size: 256
+random_seed: 123
+
+target:
+  log_offset_deg: 1.0
+
+cache:
+  # Encoding sae_train into a 750k x 1024 SAE matrix is not needed for head training.
+  encode_sae_splits: [concept_dev, concept_test, causal_test]
+
+ridge:
+  alphas: [0.01, 0.02848035868435802, 0.08111308307896872, 0.23101297000831592, 0.657933224657568, 1.873817422860383, 5.336699231206307, 15.199110829529332, 43.287612810830616, 123.28467394420659, 351.11917342151344, 1000.0]
+
+mlp:
+  input_dim: 256
+  hidden_dim: 128
+  dropout: 0.1
+
+training:
+  epochs: 100
+  batch_size: 4096
+  lr: 0.0003
+  weight_decay: 0.01
+  patience: 12
+  min_delta_spearman: 0.000001
+  log_interval: 1
+
+sanity:
+  baseline_err_deg: 58.446
+  baseline_tolerance_deg: 1.0
+  b1_test_auroc: 0.925
+  auroc_tolerance: 0.01
+  sign_deadband: 0.02
+
+training:
+  headline_efficiencies: [20.0, 50.0, 80.0]
+  random_band_trials: 100
+  bootstrap_samples: 1000
+
+event_selection:
+  n_jacobian: 8000
+  jac_batch: 512
+  top_k: 16
+  fd_n_events: 100
+  fd_dims_per_event: 8
+  fd_eps: 0.001
+  bootstrap_trials: 200
+
+intervention:
+  n_controls: 20
+  control_random_seed: 42
+  m1_abs_threshold: 0.02
+  z_threshold: 2.0
+  dose_s_values: [0.0, 0.5, 0.8, 1.25, 2.0]
+  density_firing_rate_threshold: 0.30
+  density_top_decile_frac: 0.90
+  causal_split: causal_test
+  n_fidelity_events:
+  # Response-profile table used only to resolve the large family lists
+  # if they are not listed below; no metrics are recomputed from it.
+  response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/response_scores.csv
+  family_definitions:
+    clean_ams_max: -0.85
+    aux_ams_min: 0.85
+    clean_core_min_firing_rate: 0.05
+    charge_tracking_chms_min: 0.85
+    explicit_excluded_latents: [973]
+    profile_firing_variable: f_aux
+  families:
+    clean_pair: [640, 1006]
+    # clean_core = clean_family and profile firing rate >= 0.05.
+    clean_core: [174, 418, 640, 751, 761]
+    # Full response-profile families (same definitions as the family-removal analysis).
+    clean_family: [8, 11, 14, 15, 29, 33, 36, 50, 53, 56, 61, 67, 77, 81, 108, 119, 123, 129, 132, 135, 143, 146, 148, 154, 161, 174, 193, 194, 197, 206, 215, 216, 218, 223, 232, 234, 238, 249, 254, 256, 270, 273, 274, 275, 276, 281, 288, 290, 292, 293, 296, 304, 321, 327, 329, 332, 343, 354, 355, 357, 359, 361, 378, 386, 396, 397, 398, 399, 407, 411, 418, 421, 422, 424, 429, 431, 432, 437, 440, 441, 446, 448, 454, 470, 480, 489, 491, 497, 500, 503, 512, 515, 522, 526, 531, 533, 541, 542, 546, 547, 548, 550, 554, 570, 578, 580, 597, 600, 609, 612, 620, 622, 633, 634, 636, 640, 641, 644, 660, 662, 663, 667, 672, 673, 678, 682, 683, 685, 686, 687, 689, 697, 698, 699, 702, 718, 726, 739, 745, 746, 748, 751, 756, 759, 761, 765, 774, 778, 784, 789, 800, 806, 811, 815, 824, 845, 854, 856, 862, 875, 876, 886, 889, 915, 923, 927, 928, 929, 932, 934, 936, 939, 943, 946, 951, 952, 953, 960, 965, 966, 968, 978, 979, 981, 982, 989, 996, 1010, 1011, 1014, 1015, 1018, 1022, 1023]
+    aux_family: [5, 6, 13, 19, 20, 22, 31, 41, 44, 46, 47, 49, 74, 83, 92, 100, 115, 128, 136, 144, 156, 162, 163, 170, 173, 180, 188, 203, 204, 205, 207, 212, 221, 225, 229, 230, 233, 235, 243, 287, 289, 291, 299, 301, 336, 338, 340, 342, 345, 348, 362, 371, 408, 420, 425, 426, 430, 442, 451, 452, 461, 464, 477, 478, 486, 504, 506, 511, 516, 520, 543, 545, 551, 556, 562, 564, 565, 576, 577, 586, 606, 608, 615, 630, 638, 639, 646, 658, 661, 664, 666, 688, 696, 700, 707, 711, 712, 724, 730, 735, 752, 766, 769, 771, 772, 773, 775, 779, 782, 788, 795, 799, 805, 820, 821, 825, 850, 861, 866, 869, 905, 906, 911, 913, 916, 917, 921, 926, 944, 963, 964, 967, 975, 986, 1004]
+  classes:
+    clean: {f_aux_max: 0.05, q_aux_max: 0.05}
+    auxiliary_dominated: {f_aux_min: 0.80, q_aux_min: 0.80}
+    # Brightness classes: clean_bright is Q_tot >= 160.0; clean_dim is
+    # Q_tot <= P20(Q_tot | clean on concept_dev) = 122.1636962890625.
+    clean_bright: {f_aux_max: 0.05, q_aux_max: 0.05, total_charge_min: 160.0}
+    clean_dim: {f_aux_max: 0.05, q_aux_max: 0.05, total_charge_max: 122.1636962890625}
+
+named_sae_latents: [640, 973, 195, 1006]

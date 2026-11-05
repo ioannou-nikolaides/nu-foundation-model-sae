@@ -1,0 +1,47 @@
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/clean_vs_auxiliary_dominated
+  timestamp_subdir: true
+
+activations:
+  layer: 8
+  split: concept_dev        # paper-grade disjoint split
+  use_cache: true
+  n_batches: 512
+  data_batch_size: 256
+  random_seed: 123
+
+concept:
+  positive: {name: clean_f05_q05, f_aux_max: 0.05, q_aux_max: 0.05}
+  negative: {name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80, f_aux_min: 0.80, q_aux_min: 0.80}
+  strongly_noisy_f_aux_min: 0.80
+
+ranking:
+  top_latents: 20
+  top_events_per_latent: 50
+  enrichment_quantiles: [0.01, 0.05, 0.10]
+  min_raw_auroc: 0.75
+  min_control_auroc: 0.65
+  min_top1_enrichment: 3.0
+
+controls:
+  enabled: true
+  random_seed: 123
+  quantile_bins: 8
+  min_per_class_per_bin: 5
+  specs:
+    n_pulses: [n_pulses]
+    total_charge: [total_charge]
+    zenith: [zenith]
+    n_non_aux: [n_non_aux]
+    size_charge: [n_pulses, total_charge]
+    size_charge_zenith: [n_pulses, total_charge, zenith]
+
+plots:
+  enabled: true
+  top_latents: 8
+  top_event_quantile: 0.01

@@ -1,0 +1,34 @@
+device: auto
+experiment_name: error_predictive
+
+# Does the SAE dictionary contain a latent that predicts the frozen direction
+# head's OWN per-event angular error (Delta_psi)? Delta_psi is a model
+# output, not a physics label -- any finding here is an "error-predictive
+# read-out", never a "represented concept" in the f_aux sense. SAE: expansion 4,
+# reference dictionary, seed 1.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/error_predictive
+  # PCA model fit on sae_train in the SAE-normalized L8 frame;
+  # loaded, never refit.
+  pca_model: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pca_model_layer8.npz
+
+activations:
+  layer: 8
+  data_batch_size: 256
+  random_seed: 123
+
+contrast:
+  high_percentile: 75
+  low_percentile: 25
+
+isolation:
+  min_raw_auroc: 0.70
+  min_control_auroc: 0.65
+  min_top1_enrichment: 3.0
+
+watchlist: [640, 195, 973, 946]

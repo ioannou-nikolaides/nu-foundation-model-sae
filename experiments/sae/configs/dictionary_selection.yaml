@@ -1,0 +1,66 @@
+# Dictionary grid search with downstream-fidelity evaluation.
+# Reproduces the selected model (layer 8, k=16, BatchTopK, seed 1) and the layer
+# sweep across layers 3, 4, 7 and 8.
+
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir:   ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/grid
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  timestamp_subdir: true
+
+activations:
+  # Paper-grade disjoint splits (sae_train / sae_reconstruction_val). SAE weights from
+  # sae_train; reconstruction/fidelity monitored on sae_reconstruction_val.
+  train_split:     sae_train
+  val_split:       sae_reconstruction_val
+  use_cache:       true
+  data_batch_size: 256
+  # fallback (ignored while train_split/val_split are set):
+  n_batches:       512        # 512 * 256 = 131,072 CLS activations
+  val_frac:        0.2
+
+sae:
+  layers:          [3, 4, 7, 8]   # residual-stack indices (0=post-embed, 1..8=post-block)
+  k_values:        [16, 24, 32]
+  expansion_values: [2.0]
+  lr_values:       [3.0e-4]
+  seeds:           [0, 1, 2]
+  sae_mode:        batchtopk      # or "topk"
+  aux_k:           512
+  aux_coef:        0.03125        # 1/32
+  dead_steps_threshold: 256
+  encoder_init_decoder: true
+
+training:
+  epochs:          150
+  sae_batch_size:  512
+  weight_decay:    0.0
+  adam_beta1:      0.0
+  log_interval:    0
+
+fidelity:
+  enabled:    true
+  split:      sae_reconstruction_val
+  events:     2048
+  batch_size: 256
+
+physics_targets: [direction_xyz, charge, n_hits]
+
+objective:
+  min_r2_raw:                  0.97
+  min_r2_norm:                 0.94
+  min_alive_gt_1pct:           64
+  min_alive_frac:              0.10
+  min_effective_alive_latents: 64.0
+  min_topk_saturated_frac:     0.95
+
+save_models: true
+
+smoke:
+  enabled: false
+  samples: 256
+  dim:     32
+  activation_seed: 123

@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the accompanying paper."
+title: "Finding and using interpretable latents in a neutrino foundation model with sparse autoencoders"
+type: software
+version: 0.1.0
+url: "https://arxiv.org/abs/2608.26090"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.23986790"
+    description: "Zenodo archive of the trained artefacts (checkpoints, dictionaries, uncertainty head, cached inputs)."
+authors:
+  - family-names: Bonnet-Guerrini
+    given-names: Raphaël
+  - family-names: Ioannou-Nikolaides
+    given-names: Johann
+  - family-names: Timiryasov
+    given-names: Inar
+  - family-names: Piuri
+    given-names: Vincenzo

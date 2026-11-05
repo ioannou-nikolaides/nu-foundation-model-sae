@@ -1,0 +1,27 @@
+device: auto
+checkpoint_kind: auto
+
+experiment_name: pretrain_only_probe
+
+paths:
+  checkpoint: ${POLARBERT_PRETRAINED_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  cache_dir: ${NFM_ARTIFACT_ROOT}/reproduced/activation_cache_pretrain_only
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pretraining_comparison
+  timestamp_subdir: true
+
+activations:
+  data_batch_size: 256
+  random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+probe:
+  layers: [1, 2, 8]
+  ridge_alpha: 1.0
+  train_split: concept_dev
+  test_split: concept_test

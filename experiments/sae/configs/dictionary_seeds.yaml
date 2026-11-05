@@ -1,0 +1,65 @@
+# Seed-robustness sweep for the selected SAE config.
+# Each array task runs one seed; the array wrapper overrides `sae.seeds`.
+
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir:   ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/dictionary_seeds
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  timestamp_subdir: false
+
+activations:
+  # Paper-grade disjoint splits: SAE weights trained on sae_train only,
+  # reconstruction/fidelity monitored on the disjoint sae_reconstruction_val.
+  train_split:     sae_train
+  val_split:       sae_reconstruction_val
+  use_cache:       true
+  data_batch_size: 256
+  # fallback (ignored while train_split/val_split are set):
+  n_batches:       512
+  val_frac:        0.2
+
+sae:
+  layers:           [8]
+  k_values:         [16]
+  expansion_values: [4.0]
+  lr_values:        [3.0e-4]
+  seeds:            [1]
+  sae_mode:         batchtopk
+  aux_k:            512
+  aux_coef:         0.03125
+  dead_steps_threshold: 256
+  encoder_init_decoder: true
+
+training:
+  epochs:          150
+  sae_batch_size:  512
+  weight_decay:    0.0
+  adam_beta1:      0.0
+  log_interval:    0
+
+fidelity:
+  enabled:    true
+  split:      sae_reconstruction_val
+  events:     2048
+  batch_size: 256
+
+physics_targets: [direction_xyz, charge, n_hits]
+
+objective:
+  min_r2_raw:                  0.97
+  min_r2_norm:                 0.94
+  min_alive_gt_1pct:           64
+  min_alive_frac:              0.10
+  min_effective_alive_latents: 64.0
+  min_topk_saturated_frac:     0.95
+
+save_models: true
+
+smoke:
+  enabled: false
+  samples: 256
+  dim:     32
+  activation_seed: 123

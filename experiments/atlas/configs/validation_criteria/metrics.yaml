@@ -1,0 +1,8 @@
+ranking:
+  top_latents: 20
+  top_events_per_latent: 50
+  enrichment_quantiles: [0.01, 0.05, 0.10]
+  min_raw_auroc: 0.75
+  min_control_auroc: 0.65
+  min_top1_enrichment: 3.0
+

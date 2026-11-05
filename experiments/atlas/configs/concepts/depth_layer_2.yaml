@@ -1,0 +1,39 @@
+device: auto
+
+concept_name: Top/Bottom Detector Depth — Causal Ablation
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/geometry_top_bottom_causal_L2
+  timestamp_subdir: true
+
+activations:
+  layer: 2
+  data_batch_size: 256
+  random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+concept:
+  variable: z_c
+  positive: {name: top,    percentile_min: 0.80}
+  negative: {name: bottom, percentile_max: 0.20}
+
+causal_ablation:
+  split: causal_test
+  n_fidelity_events: 8192
+  replacement: zero
+  # Top latents from the depth isolation. NB: set targets here, not via the
+  # TARGET_LATENTS env — commas in a batch --export value are parsed as var separators.
+  target_latents: [171, 69, 469]
+  control_latents:
+    mode: matched_firing_rate
+    n: 20
+  min_effect_deg: 0.05
+  min_control_z: 2.0

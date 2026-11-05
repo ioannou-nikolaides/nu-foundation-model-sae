@@ -1,0 +1,59 @@
+# AuxK hyperparameter sweep — verifies that the AuxK hyperparameters are in a sane
+# regime. Critical: encoder_init is held OFF so AuxK actually fires (when
+# enc-init is on, dead latents are eliminated and AuxK never engages).
+
+device: auto
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir:   ${POLARBERT_DATA_DIR}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/ablation/hyperparameter_sweep
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  timestamp_subdir: true
+
+sweep: hyperparameter_sweep
+
+matched:
+  layer:     8
+  k:         16
+  expansion: 2.0
+  seed:      1
+
+activations:
+  # Validate the AuxK hyperparameters on the paper windows (the 750k
+  # sae_train, monitored on sae_reconstruction_val), loaded from the cache.
+  train_split:     sae_train
+  val_split:       sae_reconstruction_val
+  use_cache:       true
+  data_batch_size: 256
+  # fallback (ignored while train_split/val_split are set):
+  n_batches:       512
+  val_frac:        0.2
+
+sae:
+  aux_k:                512
+  aux_coef:             0.03125
+  dead_steps_threshold: 2048      # 256 tuned at 131k events, scaled ~7x for 750k
+
+hyperparameter_sweep:
+  enc_init: false                                            # force AuxK to engage
+  aux_coef:              [0.0, 0.00391, 0.01562, 0.03125, 0.0625, 0.125, 0.25]
+  # dead_steps scaled to the training-set size: at 750k events there are ~1465
+  # steps per epoch, so these values span the same epoch fractions as smaller-scale sweeps.
+  dead_steps_threshold:  [256, 1024, 2048, 8192, 16384]
+  aux_k:                 [64, 256, 512]
+
+training:
+  epochs:          150
+  sae_batch_size:  512
+  lr:              3.0e-4
+  weight_decay:    0.0
+  adam_beta1:      0.0
+
+fidelity:
+  enabled:    true
+  split:      sae_reconstruction_val
+  events:     2048
+  batch_size: 256
+
+physics_targets: [direction_xyz, charge, n_hits]

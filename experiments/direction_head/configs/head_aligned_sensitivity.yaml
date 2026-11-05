@@ -1,0 +1,51 @@
+device: auto
+experiment_name: head_aligned_sensitivity
+
+# Functional characterization of the frozen direction head's causal basis at L8 CLS.
+# EXPLORATORY / hypothesis-generating. All thresholds frozen here (no step reads a
+# threshold from another step's output). Each step is fault-tolerant.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  pca_model: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pca_model_layer8.npz
+  # normalization frame + the three reference dictionaries
+  activation_sae: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  functionally_preserving_sae: ${NFM_ARTIFACT_ROOT}/functional_sae/layer8_output_preserving.pt
+  reconstruction_anchored_sae: ${NFM_ARTIFACT_ROOT}/reproduced/functional_sae/layer8_reconstruction_anchored.pt
+
+layer: 8
+data_batch_size: 256
+random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+# validated activation-SAE feature decoder directions to include in the named matrix C
+named_sae_latents: [640, 973, 195, 1006]
+
+# per-dictionary causal latent sets (from the output-preserving dictionary's intervention map) for the dictionary-overlap comparison.
+# activation SAE: the family-ablation / energy latents; output-preserving and anchored dictionaries: their causal sets.
+dictionary_causal_latents:
+  activation: [973, 640, 1006, 195]
+  functionally_trained_oneshot: [8, 624, 808]
+  reconstruction_anchored: [325, 18, 668, 155, 406, 850]
+
+training:
+  n_jacobian: 8000     # per-event Jacobians sampled from concept_dev
+  jac_batch: 512
+  top_k: 16            # top causal input directions kept
+
+intervention:
+  step: 0.5            # +/- perturbation step along each unit causal direction (normalized frame)
+  n_dirs: 8
+
+step4:
+  layers: [2, 3, 4, 7, 8]
+
+step5:
+  n_dirs: 8            # causal directions regressed on the pulse bank

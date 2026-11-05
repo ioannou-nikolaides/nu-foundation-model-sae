@@ -1,0 +1,44 @@
+# Outputs and large artifacts
+runs/
+/runs
+outputs/
+plots/
+*.ckpt
+*.pt
+*.pth
+*.err
+*.out
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment
+.env
+.venv
+env/
+venv/
+
+# Editor / IDE
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Notebook checkpoints + heavy outputs
+.ipynb_checkpoints/
+
+# WandB
+wandb/
+
+# Run logs
+logs/*
+!logs/.gitkeep

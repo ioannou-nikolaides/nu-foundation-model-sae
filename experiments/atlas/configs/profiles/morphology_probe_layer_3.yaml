@@ -1,0 +1,37 @@
+device: auto
+
+experiment_name: sparse_morphology_probe
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/sparse_morphology_probe
+  timestamp_subdir: true
+
+activations:
+  data_batch_size: 256
+  random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+morphology:
+  min_hit_doms: 8
+  min_hit_strings: 3
+
+# Sparse-combination morphology probes. Default is the canonical L8 SAE; add L3
+# by setting layers: [8, 3] and supplying sae_by_layer paths for both layers.
+probe:
+  layers: [3]
+  ridge_alpha: 1.0
+  sparse_refit_ridge_alpha: 1.0e-3
+  k_grid: [1, 2, 3, 5, 8, 16, 32, 64, 128, 256]
+  train_split: concept_dev
+  test_split: concept_test
+
+smoke:
+  max_events: 512

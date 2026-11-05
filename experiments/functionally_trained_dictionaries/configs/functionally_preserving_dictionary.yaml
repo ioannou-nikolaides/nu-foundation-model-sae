@@ -1,0 +1,57 @@
+device: auto
+experiment_name: functionally_trained_sae_train
+
+# Output-preserving (functionally trained) dictionary at L8 CLS. Architecture matched to
+# the reference dictionary (exp=4, k=16, hidden=1024, AuxK) for comparability;
+# only the loss differs (see the module docstring of train_dictionary.py).
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/functionally_trained_sae
+
+activations:
+  data_batch_size: 256   # data-collection batch size (independent of SAE training batch size)
+
+sae:
+  layer: 8
+  expansion: 4.0
+  k: 16
+  seed: 1
+  # Differs from the reference dictionary (BatchTopK): per-sample TopK is used because
+  # BatchTopK selects the top (batch*k) activations across the whole batch, so under
+  # the head-output loss (not activation MSE) some samples get 0 latents and
+  # reconstruct to pre_bias; the optimizer then inflates activations to clear the
+  # batch threshold and the scale blows up. BatchTopK's inference threshold is also a
+  # running mean that assumes an activation-anchored scale, which the scale-invariant
+  # head loss removes, so train and inference sparsity diverge. Per-sample TopK gives
+  # exactly k=16 latents per sample at both train and inference; every other
+  # architecture choice is unchanged.
+  sae_mode: topk
+  aux_k: 512
+  aux_coef: 0.03125
+  dead_steps_threshold: 256
+  encoder_init_decoder: true
+
+training:
+  epochs: 150              # same budget as the canonical run (reference_dictionary)
+  sae_batch_size: 512      # matches reference_dictionary.yaml's sae_batch_size
+  # Stability settings, needed because the head normalizes away output magnitude, so
+  # the output loss does not bound the activation scale. With lr=3e-4, no weight decay
+  # and no clipping, training diverged (scale blow-up, oscillating dead latents) after
+  # reaching its best validation loss, which stops early-stopping too soon to refine
+  # fidelity below the reference dictionary's 0.65 deg.
+  lr: 1.0e-4              # gentler than the reference dictionary's 3e-4; the output loss converges fast then overshoots into the unstable regime
+  weight_decay: 1.0e-4   # mild encoder-growth penalty (decoder is re-normalized each step, so wd only bounds encoder/pre_bias)
+  grad_clip_norm: 1.0    # caps the destabilizing large updates that drive the scale blow-up
+  adam_beta1: 0.0        # same optimizer family as the reference dictionary (AdamW, beta1=0)
+  early_stop_patience: 40  # give a gently-descending stable run room to converge before stopping
+  log_interval: 5
+
+sanity:
+  # Graded output-fidelity check (see characterize_dictionary.py): hard-fail only if the
+  # output-preserving dictionary's fidelity exceeds this floor (training broke). A stably
+  # trained dictionary below the floor that does not beat the reference dictionary's
+  # 0.65 deg is recorded as "no fidelity headroom" and the analysis proceeds.
+  catastrophic_fidelity_deg: 5.0

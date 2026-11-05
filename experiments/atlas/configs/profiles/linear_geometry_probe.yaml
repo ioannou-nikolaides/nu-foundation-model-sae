@@ -1,0 +1,31 @@
+device: auto
+
+experiment_name: geometry_probe_ceiling
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/geometry_probe_ceiling
+  timestamp_subdir: true
+
+activations:
+  data_batch_size: 256
+  random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+# Linear-probe ceiling for geometry targets. Full layer sweep (0 = post-embedding,
+# 1..8 = transformer-block outputs) to compare against the DIRECTION probe
+# (which crystallizes at layer 3): where is detector geometry — hit positions, not
+# the inferred direction — decodable, and does the L8 SAE dictionary capture it?
+probe:
+  layers: [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  sae_layer: 8            # SAE was trained on L8 CLS
+  ridge_alpha: 1.0
+  train_split: concept_dev
+  test_split: concept_test

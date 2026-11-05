@@ -1,0 +1,43 @@
+device: auto
+experiment_name: functionally_trained_causal_map
+
+# Characterize the causal latents of the existing output-preserving dictionary
+# against the full concept vocabulary. No retraining. See
+# the paper for the off-manifold caveats.
+# Output-preserving latent indices are DICTIONARY-LOCAL (never map to activation-SAE names).
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  functionally_preserving_checkpoint: ${NFM_ARTIFACT_ROOT}/functional_sae/layer8_output_preserving.pt
+  sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/functionally_trained_sae/causal_map
+
+sae:
+  layer: 8
+
+activations:
+  data_batch_size: 256
+  random_seed: 123
+
+geometry:
+  doms_per_string: 60
+  z_split: median
+  r_split: median
+
+morphology:
+  min_hit_doms: 8
+  min_hit_strings: 3
+
+training:
+  n_top: 30            # top-30 latents by mean nonzero activation mass on causal_test
+  n_controls: 20       # firing-rate-matched, density-excluded
+
+controls:
+  quantile_bins: 8
+  min_per_class_per_bin: 5
+
+isolation:
+  min_raw_auroc: 0.75      # Step-2 candidate bar (dev)
+  min_control_auroc: 0.65  # survive all evaluable matched-control schemes
+  min_test_auroc: 0.70     # held-out confirmation on concept_test

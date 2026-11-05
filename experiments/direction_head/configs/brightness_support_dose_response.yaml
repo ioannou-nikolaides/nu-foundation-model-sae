@@ -1,0 +1,43 @@
+device: auto
+experiment_name: removal_writing_973_scaling
+
+# Dose response: graded scaling of latent 973 (z[973] <- s * z[973]) on clean_bright and
+# clean_dim causal_test events separately. s=0 is a pure zeroing anchor and
+# must reproduce the latent-973 zeroing numbers (15.00 deg bright /
+# 10.85 deg dim) to within 0.1 deg -- checked in code; the run stops on mismatch. s=1 is the identity no-op.
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/removal_writing/973_scaling
+
+activations:
+  layer: 8
+  data_batch_size: 256
+  random_seed: 123
+  use_cache: true
+
+causal_ablation:
+  split: causal_test
+  n_fidelity_events: null
+
+controls:
+  n: 20
+  random_seed: 42
+  density_firing_rate_threshold: 0.30
+  density_top_decile_frac: 0.90
+
+scaling:
+  target_latent: 973
+  s_values: [0.0, 0.5, 0.8, 1.0, 1.25, 2.0]
+  classes:
+    clean_bright: {f_aux_max: 0.05, q_aux_max: 0.05, total_charge_min: 160.0}
+    clean_dim: {f_aux_max: 0.05, q_aux_max: 0.05, total_charge_max: 122.1636962890625}
+  sanity_anchor:
+    s: 0.0
+    expected:
+      clean_bright: 15.00
+      clean_dim: 10.85
+    tolerance_deg: 0.1

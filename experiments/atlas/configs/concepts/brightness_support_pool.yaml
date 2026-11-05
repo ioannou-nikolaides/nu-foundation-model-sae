@@ -1,0 +1,37 @@
+device: cpu
+experiment_name: cross_seed_brightness_support
+random_seed: 123
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/cross_seed_brightness_support
+
+activations:
+  layer: 8
+  data_batch_size: 128
+  random_seed: 123
+  use_cache: true
+
+causal_ablation:
+  split: causal_test
+  n_fidelity_events: null
+
+seeds:
+  - display_seed: 1
+    checkpoint_seed: 1
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/response_scores.csv
+  - display_seed: 2
+    checkpoint_seed: 0
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed2.pt
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_2.csv
+  - display_seed: 3
+    checkpoint_seed: 2
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed3.pt
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_3.csv
+  - display_seed: 4
+    checkpoint_seed: 3
+    checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed4.pt
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_4.csv
