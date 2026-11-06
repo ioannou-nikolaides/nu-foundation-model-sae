@@ -9,7 +9,7 @@ description = "Code accompanying 'Finding and using interpretable latents in a n
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-urls = { Artefacts = "https://doi.org/10.5281/zenodo.23986790", Paper = "https://arxiv.org/abs/2608.26090", PolarBERT = "https://github.com/timinar/PolarBERT/tree/4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff" }
+urls = { Artefacts = "https://doi.org/10.5281/zenodo.23986789", Paper = "https://arxiv.org/abs/2608.26090", PolarBERT = "https://github.com/timinar/PolarBERT/tree/4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff" }
 authors = [
     { name = "Raphael Bonnet-Guerrini" },
     { name = "Johann Ioannou-Nikolaides" },

@@ -6,7 +6,7 @@ version: 0.1.0
 url: "https://arxiv.org/abs/2608.26090"
 identifiers:
   - type: doi
-    value: "10.5281/zenodo.23986790"
+    value: "10.5281/zenodo.23986789"
     description: "Zenodo archive of the trained artefacts (checkpoints, dictionaries, uncertainty head, cached inputs)."
 authors:
   - family-names: Bonnet-Guerrini

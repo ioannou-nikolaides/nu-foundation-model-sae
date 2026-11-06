@@ -13,7 +13,7 @@ export POLARBERT_DATA_DIR=/path/to/icecube-data
 export ICECUBE_SENSOR_GEOMETRY=/path/to/sensor_geometry.csv
 ```
 
-Download the public IceCube data separately. The trained artefacts (checkpoints, dictionaries, uncertainty head, cached inputs) are archived on Zenodo: [10.5281/zenodo.23986790](https://doi.org/10.5281/zenodo.23986790). Unzip the archive, then `export NFM_ARTIFACT_ROOT=<unzipped folder>`. PolarBERT is pinned to commit [`4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff`](https://github.com/timinar/PolarBERT/commit/4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff). All generated outputs are written under `$NFM_ARTIFACT_ROOT/reproduced`.
+Download the public IceCube data separately. The trained artefacts (checkpoints, dictionaries, uncertainty head, cached inputs) are archived on Zenodo: [10.5281/zenodo.23986789](https://doi.org/10.5281/zenodo.23986789). Unzip the archive, then `export NFM_ARTIFACT_ROOT=<unzipped folder>`. PolarBERT is pinned to commit [`4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff`](https://github.com/timinar/PolarBERT/commit/4969a6fb65cfcd70d46fb0335fbe95f6cc52f9ff). All generated outputs are written under `$NFM_ARTIFACT_ROOT/reproduced`.
 
 ### Archive layout
 

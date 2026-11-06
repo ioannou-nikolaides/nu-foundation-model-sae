@@ -72,7 +72,7 @@ PUBLISHED_CRITERION_M1 = {
     ("clean_dim", 2.0): -0.3613,
 }
 PUBLISHED_CRITERION_COUNTS = {"clean_bright": 472, "clean_dim": 246}
-DEFAULT_CACHE_NPZ = "${NFM_ARTIFACT_ROOT}/uncertainty_head/caches/causal_test.npz"
+DEFAULT_CACHE_NPZ = "${NFM_ARTIFACT_ROOT}/uncertainty_head/inputs_causal_test.npz"
 DEFAULT_OUT_DIR = "${NFM_ARTIFACT_ROOT}/concept_validation/crossseed_uncertainty_head_dose"
 
 

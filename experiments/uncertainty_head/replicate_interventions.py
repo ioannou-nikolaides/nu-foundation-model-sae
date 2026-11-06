@@ -98,7 +98,7 @@ SUMMARY_HEADER = [
     "same_sign",
     "replicates",
 ]
-DEFAULT_CACHE_NPZ = "${NFM_ARTIFACT_ROOT}/uncertainty_head/caches/causal_test.npz"
+DEFAULT_CACHE_NPZ = "${NFM_ARTIFACT_ROOT}/uncertainty_head/inputs_causal_test.npz"
 DEFAULT_U_MLP = "${NFM_ARTIFACT_ROOT}/uncertainty_head/mlp.pt"
 DEFAULT_OUT_DIR = "${NFM_ARTIFACT_ROOT}/concept_validation/crossseed_uncertainty_head_causal"
 DEFAULT_FAMILY_GLOB = (
