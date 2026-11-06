@@ -1,23 +1,25 @@
 #!/usr/bin/env python
-"""Energy isolation WITHIN a prespecified quality class (clean or auxiliary).
+"""Brightness association WITHIN a fixed event-quality class (clean or auxiliary-dominated).
 
-The clean-vs-auxiliary contrast established a directional confound (clean
-events are bright, auxiliary events are dim; no latent crosses over), so a
-latent that separates clean from auxiliary events cannot be told apart from a
-plain brightness detector. This runner breaks that degeneracy by contrasting
-high- vs low-charge events *within* one prespecified quality class (`f_aux`/`q_aux`
+Clean events are bright and auxiliary-dominated events are dim, so a latent that
+separates clean from auxiliary-dominated events cannot be told apart from a
+plain brightness detector. This script breaks that degeneracy by contrasting
+high- vs low-charge (Q_tot) events *within* one quality class (`f_aux`/`q_aux`
 held in a narrow band), so `f_aux`/`q_aux` cannot drive the separation, and
 `total_charge` is never used as a matching/control variable (it is the
-target).
+target). It supports the brightness-associated read-outs (z_bc, z_bs; Sec. 3.1,
+Appendix B.1).
 
-Thin orchestration over the existing isolation, feature-validation, and
-single-latent causal-ablation primitives -- the same primitives used by
+Thin orchestration over the association, matched-control validation, and
+single-latent removal primitives shared with
 `replicate_readouts_across_dictionaries.py` and `remove_latent_families.py`. New code here is
 limited to: the class/threshold resolution (with an
 event-count-driven adjustment), the matched-control schemes
-that exclude `total_charge`, the watchlist + band-vs-extremes AUROC variant
-for the mid-charge-band latents, and the causal control-pool exclusion of
-known charge-tracking dense latents.
+that exclude `total_charge`, the explicitly listed extra candidates and the
+band-vs-extremes AUROC variant for mid-charge-band latents, and the removal
+control-pool exclusion of known charge-tracking dense latents.
+Inputs: config YAML, optional causal config, SAE and backbone checkpoints.
+Outputs: event-count tables, candidate and validation tables, removal summaries.
 """
 
 from __future__ import annotations
@@ -83,8 +85,8 @@ def collect_fid_latents(
     device: torch.device,
     batch_size: int,
 ) -> np.ndarray:
-    """SAE latents for exactly the fidelity-set events being ablated (so
-    firing-rate control matching uses the same event set as the ablation)."""
+    """SAE latents for exactly the fidelity-set events used in the removal test (so
+    firing-rate control matching uses the same event set as the removal)."""
     acts: list[torch.Tensor] = []
     for start in range(0, fid_x.shape[0], batch_size):
         xb = fid_x[start:start + batch_size].to(device)
@@ -97,7 +99,7 @@ def collect_fid_latents(
 
 
 def sanity_check_reproduction(z_dev: np.ndarray, metrics_dev: dict[str, np.ndarray]) -> dict[str, Any]:
-    """Reproduce the published 640 clean-vs-strong-aux dev AUROC (0.913) through
+    """Reproduce the paper's z_bc (latent 640) clean-vs-auxiliary-dominated dev AUROC (0.913) through
     this exact activation/normalization/AUROC code path before trusting any new
     number from this run."""
     clean = mask_from_cuts(metrics_dev, {"f_aux_max": 0.05, "q_aux_max": 0.05})
@@ -125,7 +127,7 @@ def resolve_class_thresholds(
     name: str,
 ) -> dict[str, Any]:
     """Resolve one class's charge cut, adjusting along the log-charge scale
-    (percentile-of-Q_tot-within-class, computed on concept_dev only) if the
+    (percentile of Q_tot within the class, computed on concept_dev only) if the
     literal threshold is underpowered. Never conditions the *choice* of
     threshold on concept_test; only reports concept_test counts for the
     resulting (dev-only-chosen) threshold."""
@@ -201,7 +203,7 @@ def weak_control_auroc(
     min_per_class: int,
     seed: int,
 ) -> tuple[float, int]:
-    """Matched-control AUROC on `fields` only, reported as supplementary /
+    """Matched-control AUROC on `fields` only, reported as supplementary,
     weaker evidence (does not participate in the survives_controls criterion)."""
     binary = positive | negative
     labels = positive[binary]
@@ -233,7 +235,7 @@ def band_vs_extremes_auroc(
 
 
 # ---------------------------------------------------------------------------
-# Causal ablation (single latent, with control-pool exclusion)
+# Causal removal (single latent, with control-pool exclusion)
 # ---------------------------------------------------------------------------
 
 def _z_score(target: float, controls: list[float]) -> float:
@@ -392,7 +394,7 @@ def main() -> None:
     sae, mu, sigma, sae_ckpt = load_sae(sae_path, device)
     backbone = load_polarbert_model(Path(cfg["paths"]["checkpoint"]), cfg, device, cfg.get("checkpoint_kind", "auto"))
 
-    # Cache root is NFM_ARTIFACT_ROOT (the shared  tree), not this run's own output_dir.
+    # Cache root is under NFM_ARTIFACT_ROOT, not this run's own output_dir.
     cache_root = Path(cfg["paths"]["cache_root"])
     data_dir = Path(cfg["paths"]["data_dir"])
 
@@ -411,7 +413,7 @@ def main() -> None:
     metrics_dev = split_tensors["concept_dev"][1]
     metrics_test = split_tensors["concept_test"][1]
 
-    # --- Check: reproduce a published number through this code path ---
+    # --- Check: reproduce a paper value through this code path ---
     sanity = sanity_check_reproduction(z_dev, metrics_dev)
 
     # --- Check: no total_charge in any matching scheme ---
@@ -425,7 +427,7 @@ def main() -> None:
     assert "total_charge" not in val_match_on and "total_charge" not in val_optional, \
         "Validation matching must not include total_charge (the target variable)."
 
-    # --- MANDATORY event-count table + threshold resolution ---
+    # --- Event-count table + threshold resolution ---
     quality_cuts = contrast["quality_cuts"]
     pos_cfg = contrast["positive"]
     neg_cfg = contrast["negative"]
@@ -476,7 +478,7 @@ def main() -> None:
         print(f"  {cls['name']} subset-of-parent-class check: OK (0 events outside {parent_cuts})")
     write_json(out_dir / "sanity_checks.json", {"reproduction": sanity, "class_guard": guard_rows, "descriptive_only": descriptive_only})
 
-    # --- isolation on concept_dev ---
+    # --- association step on concept_dev ---
     print("\n=== isolation (concept_dev) ===")
     iso_cfg = {
         "concept_name": contrast["name"],
@@ -522,7 +524,7 @@ def main() -> None:
     print(f"  Control-surviving candidates (dev AUROC>=0.75, min_control_auroc>=0.65, top1 enrich>=3x): "
           f"{[int(r['latent']) for r in top_candidates]}")
 
-    # --- feature validation on concept_test (candidates + watchlist) ---
+    # --- validation on concept_test (candidates + extra latents) ---
     print("\n=== feature validation (concept_test) ===")
     candidate_latents = sorted({int(r["latent"]) for r in top_candidates} | set(watchlist))
     val_controls = {
@@ -581,7 +583,7 @@ def main() -> None:
                 print(f"    latent {latent} near-chance on high-vs-low; band-vs-extremes AUROC={band_auroc:.3f} (n_band={n_band}, n_extremes={n_extremes})")
     write_csv(out_dir / "band_vs_extremes_variant.csv", band_variant_rows)
 
-    # --- causal ablation ---
+    # --- causal removal ---
     causal_summary_rows: list[dict[str, Any]] = []
     if args.causal_config is None:
         print("\n=== causal ablation SKIPPED (no --causal-config passed) ===")
@@ -616,7 +618,7 @@ def main() -> None:
         neg_mask_causal = mask_from_cuts(fid_aux, neg_class["cuts"])
         print(f"  causal_test class counts: {pos_class['name']}={int(pos_mask_causal.sum())}, {neg_class['name']}={int(neg_mask_causal.sum())}")
 
-        # Same exact fidelity-set events as the ablation, so firing-rate control
+        # Same fidelity-set events as the removal test, so firing-rate control
         # matching reflects the population actually being intervened on.
         z_causal = collect_fid_latents(backbone, fid_x, fid_l, sae, mu, sigma, layer, device, batch_size)
 

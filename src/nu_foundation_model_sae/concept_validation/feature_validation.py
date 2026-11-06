@@ -1,4 +1,4 @@
-"""Reusable candidate-feature validation pipeline.
+"""Reusable candidate read-out validation pipeline (matched-control validation).
 
 The library is latent-agnostic: latent ids, concept cuts, controls, and output
 paths come from experiment configs.
@@ -35,10 +35,10 @@ def causal_ablation_not_requested(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         "message": (
             "Model-forward SAE latent intervention requires a fine-tuned checkpoint with a "
             "directional head. Load the runner with a fine-tuned checkpoint to enable causal "
-            "ablation. Expected interface: run_latent_ablation(backbone, head_model, sae, layer, "
+            "removal. Expected interface: run_latent_ablation(backbone, head_model, sae, layer, "
             "mu, sigma, fid_x, fid_l, fid_truths, fid_base, z_full, latent_id, replacement, "
             "control_latents_cfg, fid_aux_metrics, cfg, device) returning angular-error and "
-            "prediction-shift tables for clean, strong-auxiliary, and all-event subsets."
+            "prediction-shift tables for clean, auxiliary-dominated, and all-event subsets."
         ),
         "latent_id": int(causal_cfg.get("latent_id", cfg["latent_id"])),
         "replacement": causal_cfg.get("replacement", "zero"),
@@ -50,7 +50,7 @@ def _run_causal_step(
     model_components: dict[str, Any] | None,
     z: np.ndarray,
 ) -> list[dict[str, Any]]:
-    """Dispatch to actual ablation or return an informative not_requested stub."""
+    """Dispatch to the actual latent removal or return an informative not_requested stub."""
     causal_cfg = cfg.get("causal_ablation", {})
     if not causal_cfg.get("enabled", False):
         return [{"status": "not_requested", "message": "causal_ablation.enabled is false"}]

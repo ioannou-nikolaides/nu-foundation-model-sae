@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Aggregate the per-entry results of an array-parallelized hyperparameter sweep.
+"""Aggregate the per-entry results of a parallelized AuxK hyperparameter selection (Table 2).
 
-Each array task writes a one-row results.csv under
+Each parallel task writes a one-row results.csv under
 ``<root>/entry_<i>/.../results.csv``. This collates them into a single
 ``results.csv`` + ``results.json`` at the array root, ordered by entry index.
 

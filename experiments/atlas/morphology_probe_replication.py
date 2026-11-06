@@ -1,37 +1,35 @@
 #!/usr/bin/env python
-"""Zenith and horizon contrasts: single-latent isolation and causal tests.
+"""Zenith and horizon contrasts: single-latent association and causal tests (Appendix B.4).
 
-FRAMING: cos(theta_z) is the model's REGRESSION TARGET, not "represented
-physics" in the sense of a learned abstraction. A latent correlating with it is expected to some degree since the head
-must recover it; the interesting question is whether any SINGLE SAE latent
-carries a causally load-bearing, sign-consistent piece of that computation, not
-whether zenith is "represented" at all.
+Framing: cos(theta_z) is the model's regression target, not a represented abstraction in the
+usual sense. A latent correlating with it is expected to some degree because the head must
+recover it. The question is whether any single SAE latent carries a causally load-bearing,
+sign-consistent piece of that computation, not whether zenith is represented at all.
 
 Two contrasts on truth cos(theta_z):
   up vs down:          cos_zenith <= -0.2 (up)   vs  cos_zenith >= +0.2 (down)
   horizon vs vertical: |cos_zenith| <= 0.1 (horizon) vs |cos_zenith| >= 0.6 (vertical)
-Precut-passing events only. Matching schemes: {n_pulses,total_charge,f_aux,q_aux,
-azimuth} ("base"), plus (when the morphology probe comparison ran) a second scheme adding {linearity,t_extent}
-("with_morphology"). Layers: L8 (reference dictionary) and L3 (direction is already linearly
-decodable at L3 in the geometry probe ceiling).
+Only events passing the pre-cut are used. Matching schemes: {n_pulses, total_charge, f_aux,
+q_aux, azimuth} ("base"), plus (when the morphology probe comparison ran) a second scheme
+adding {linearity, t_extent} ("with_morphology"). Layers: 8 (reference dictionary) and 3
+(direction is already linearly decodable at layer 3 in the geometry linear-probe baseline).
 
-Frozen isolation criteria (identical to the other contrasts):
-  dev AUROC>=0.70 AND min matched-control AUROC>=0.65 AND top-1% enrichment>=3x
+Association criteria (same as the other contrasts):
+  dev AUROC >= 0.70 AND min matched-control AUROC >= 0.65 AND top-1% enrichment >= 3x
 
-Causal step (conditional on validation) has TWO parts for each validated latent:
-  1. Zero-ablation, frozen criteria (unchanged): 0.05 deg floor AND z>=2sigma vs 20
-     matched (density-excluded) controls on |Delta_psi| -- identical machinery to
+The causal step (conditional on validation) has two parts for each validated latent:
+  1. Latent removal with the standard criteria: 0.05 deg floor AND z >= 2 sigma vs 20
+     matched (density-excluded) controls on |Delta_psi|, using the same machinery as
      the other contrasts (causal_zero_latent).
-  2. Extended metric (specific to this contrast; the criteria of the other
-     contrasts are unchanged): the SIGNED shift in predicted cos(theta_hat_z) under (a)
-     zeroing and (b) writing the donor class's typical (median nonzero,
-     concept_dev-only) activation into the OPPOSITE class's events ("steering").
-     Reported with its OWN control distribution (same 20 density-excluded,
-     firing-rate-matched latents). The headline observable is SIGN CONSISTENCY:
+  2. Extended metric specific to this contrast: the signed shift in predicted
+     cos(theta_hat_z) under (a) removal and (b) writing the donor class's typical (median
+     nonzero, concept_dev-only) activation into the opposite class's events ("steering").
+     Reported with its own control distribution (same 20 density-excluded,
+     firing-rate-matched latents). The headline observable is sign consistency:
      does an up-typical write pull cos(theta_hat_z) up on recipient (down/horizon)
      events, relative to the matched-control write distribution?
 
-This file adds the signed observable alongside the unchanged zero-ablation test.
+This file adds the signed observable alongside the standard removal test.
 """
 
 from __future__ import annotations
@@ -83,7 +81,7 @@ CONTRASTS: Dict[str, Dict[str, Any]] = {
 
 
 # ---------------------------------------------------------------------------
-# Collection (mirrors morphology_probe_comparison.py's collect_split/collect_multi_cls)
+# Collection (same as collect_split/collect_multi_cls in morphology_probe_comparison.py)
 # ---------------------------------------------------------------------------
 
 def _fill_direction_metrics(metrics: Dict[str, np.ndarray], fid_truths: torch.Tensor) -> None:
@@ -142,9 +140,8 @@ def collect_split(cfg, backbone, head, saes, layers, geo, split, batch_size, dev
 
 
 # ---------------------------------------------------------------------------
-# Signed cos(theta_hat_z) under removal and writing (zenith-specific; reuses the shared,
-# private _make_patch_hook rather than modifying the public
-# patch_latents/ablate_latent helpers in interventions.py).
+# Signed cos(theta_hat_z) under removal and writing (zenith-specific; reuses the shared
+# private _make_patch_hook from interventions.py).
 # ---------------------------------------------------------------------------
 
 @torch.no_grad()
@@ -182,8 +179,8 @@ def signed_cos_zenith(pred: np.ndarray) -> np.ndarray:
 
 
 def donor_value(z_col: np.ndarray, mask: np.ndarray) -> float:
-    """Median NONZERO activation within `mask`, on concept_dev only (frozen
-    donor convention, matches removal_writing_dose.py)."""
+    """Median NONZERO activation within `mask`, on concept_dev only (donor
+    convention shared with removal_writing_dose.py)."""
     vals = z_col[mask]
     nz = vals[vals > 0]
     return float(np.median(nz)) if nz.size else 0.0
@@ -214,7 +211,7 @@ def _z_score(target: float, controls: List[float]) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Isolation (identical pattern to morphology_probe_comparison.py)
+# Association step (same pattern as morphology_probe_comparison.py)
 # ---------------------------------------------------------------------------
 
 def isolate(z, metrics, pos, neg, schemes, bins, min_per, seed, thr, top_k) -> List[Dict[str, Any]]:
@@ -300,7 +297,7 @@ def run_contrast_layer(contrast_name: str, contrast_cfg: Dict[str, Any], layer: 
         base_cos_hat = signed_cos_zenith(causal["fid_base"].cpu().numpy())
         z_dev_col = dev["z"][layer]
         for lat in validated:
-            # 1. Frozen zero-ablation |Delta_psi| criteria -- UNCHANGED machinery.
+            # 1. Latent removal, |Delta_psi| criteria (shared machinery).
             zero_summary = causal_zero_latent(
                 backbone, head, saes[layer][0], layer, saes[layer][1], saes[layer][2],
                 causal["fid_x"], causal["fid_l"], causal["fid_truths"], causal["fid_base"],
@@ -410,7 +407,7 @@ def main() -> None:
         splits[split] = collect_split(cfg, backbone, head, saes, layers, geo, split, batch_size, device,
                                        min_doms, min_strings)
 
-    # Class-count sanity per contrast, both splits, before any fan-out.
+    # Class-count check per contrast, both splits, before running the layers.
     count_rows = []
     for cname, ccfg in CONTRASTS.items():
         precut = {"precut_pass_min": 0.5}

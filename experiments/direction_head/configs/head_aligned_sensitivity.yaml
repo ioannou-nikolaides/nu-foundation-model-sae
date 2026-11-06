@@ -1,9 +1,9 @@
 device: auto
 experiment_name: head_aligned_sensitivity
 
-# Functional characterization of the frozen direction head's causal basis at L8 CLS.
-# EXPLORATORY / hypothesis-generating. All thresholds frozen here (no step reads a
-# threshold from another step's output). Each step is fault-tolerant.
+# Head-aligned sensitivity basis of the frozen direction head at the layer-8 CLS site
+# (Appendix A.3). Exploratory. All thresholds are fixed here (no step reads a threshold
+# from another step's output). Each step is fault-tolerant.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -11,7 +11,7 @@ paths:
   cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
   sensor_geometry: ${ICECUBE_SENSOR_GEOMETRY}
   pca_model: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pca_model_layer8.npz
-  # normalization frame + the three reference dictionaries
+  # normalization frame and the three dictionaries compared
   activation_sae: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
   functionally_preserving_sae: ${NFM_ARTIFACT_ROOT}/functional_sae/layer8_output_preserving.pt
   reconstruction_anchored_sae: ${NFM_ARTIFACT_ROOT}/reproduced/functional_sae/layer8_reconstruction_anchored.pt
@@ -25,11 +25,12 @@ geometry:
   z_split: median
   r_split: median
 
-# validated activation-SAE feature decoder directions to include in the named matrix C
+# decoder directions of the validated read-outs of the reference dictionary, included in the named matrix C
 named_sae_latents: [640, 973, 195, 1006]
 
-# per-dictionary causal latent sets (from the output-preserving dictionary's intervention map) for the dictionary-overlap comparison.
-# activation SAE: the family-ablation / energy latents; output-preserving and anchored dictionaries: their causal sets.
+# per-dictionary causal latent sets for the dictionary-overlap comparison (functionally trained
+# dictionaries: from their intervention maps). Reference dictionary: the family-removal and
+# brightness latents; functionally trained dictionaries: their causal sets (Table 15).
 dictionary_causal_latents:
   activation: [973, 640, 1006, 195]
   functionally_trained_oneshot: [8, 624, 808]

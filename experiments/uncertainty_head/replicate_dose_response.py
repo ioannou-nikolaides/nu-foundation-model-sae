@@ -1,9 +1,14 @@
 #!/usr/bin/env python
-"""Cross-seed U-head dose response for the z_bs support_coordinates.
+"""Uncertainty-head dose response (z -> s z) of the z_bs support latents across dictionary seeds (Appendix C.5).
 
-This cached driver tests whether the uncertainty-head monotone dose response
-reported for seed-1 latent 973 also holds for the cross-seed z_bs support_coordinate
-latents, using saved layer-8 CLS activations instead of backbone forwards.
+Tests whether the monotone dose response of the uncertainty head reported for
+the seed-1 z_bs latent (973) also holds for the corresponding z_bs support
+latents of the other dictionary seeds, using saved layer-8 CLS activations
+instead of backbone forward passes.
+
+Inputs: cached CLS activations, the trained uncertainty MLP checkpoint, the
+per-seed dictionary checkpoints and the support-latent definitions config.
+Outputs: per-seed dose-response tables, verdicts and a Markdown summary.
 """
 
 from __future__ import annotations
@@ -53,6 +58,7 @@ SUMMARY_HEADER = [
     "monotonicity_spearman",
     "monotone",
 ]
+# Seed-1 uncertainty-head M1 (mean shift in predicted log error) per class and dose s, as reported in the paper (Appendix C.5).
 PUBLISHED_CRITERION_M1 = {
     ("clean_bright", 0.0): 0.1772,
     ("clean_bright", 0.5): 0.1143,
@@ -197,7 +203,7 @@ def criterion_seed1_reproduction(
                     "class": key[0],
                     "s": key[1],
                     "reason": (
-                        "clean_bright published criterion uses total_charge_min=160.0; "
+                        "clean_bright paper value (Appendix C.5) uses total_charge_min=160.0; "
                         f"current bright_threshold={float(bright_threshold):.6f}"
                     ),
                 }
@@ -224,7 +230,7 @@ def criterion_seed1_reproduction(
                     "type": "count",
                     "class": cls_name,
                     "reason": (
-                        "clean_bright published count uses total_charge_min=160.0; "
+                        "clean_bright paper count uses total_charge_min=160.0; "
                         f"current bright_threshold={float(bright_threshold):.6f}"
                     ),
                 }
@@ -282,14 +288,14 @@ def write_markdown_report(path: Path, verdicts: dict[int, dict[str, Any]], brigh
         if bool(verdicts.get(seed, {}).get("replicates_uncertainty_head_monotonicity"))
     )
     lines = [
-        "# Cross-Seed U-Head z_bs Dose",
+        "# Uncertainty-Head z_bs Dose Response Across Dictionary Seeds",
         "",
         f"Report threshold: clean_bright total_charge_min={float(bright_threshold):.6f}; clean_dim total_charge_max={DIM_THRESHOLD:.13f}.",
         "",
         (
             "Headline: the monotone uncertainty-head dose response replicates in "
             f"{replicated}/3 non-reference seeds (display seeds 2-4), contrasting "
-            "with the already-established V-shaped direction-head response for these same latents."
+            "with the V-shaped direction-head response for these same latents."
         ),
         "",
         "| display seed | support_coordinate | bright rho | bright monotone | dim rho | dim monotone | replicates |",
@@ -670,11 +676,11 @@ def main() -> None:
     ap.add_argument(
         "--cross-seed-config",
         type=Path,
-        default=Path("experiments/atlas/configs/concepts/cross_seed_brightness_support.yaml"),
+        default=Path("experiments/atlas/configs/concepts/brightness_support_replication.yaml"),
     )
     ap.add_argument("--output-dir", type=Path, default=None)
     ap.add_argument("--device", default=None)
-    ap.add_argument("--seeds", default=None, help="Comma-separated display seeds. Must include seed 1 for the hard criterion.")
+    ap.add_argument("--seeds", default=None, help="Comma-separated display seeds. Must include seed 1 (reproduction check).")
     ap.add_argument(
         "--uncertainty-head-checkpoint",
         type=Path,
@@ -685,7 +691,7 @@ def main() -> None:
         "--bright-threshold",
         type=float,
         default=DEFAULT_BRIGHT_THRESHOLD,
-        help="total_charge_min for clean_bright. Default preserves the published 160.0 criterion.",
+        help="total_charge_min for bright-clean events. Default preserves the paper criterion (Q_tot >= 160 p.e.).",
     )
     args = ap.parse_args()
 
@@ -719,10 +725,10 @@ def main() -> None:
     if args.seeds:
         selected = {int(x.strip()) for x in args.seeds.split(",") if x.strip()}
         if 1 not in selected:
-            raise SystemExit("Seed 1 must be selected because the published-number criterion is mandatory.")
+            raise SystemExit("Seed 1 must be selected because the seed-1 reproduction check is mandatory.")
         seed_entries = [entry for entry in seed_entries if int(entry["display_seed"]) in selected]
     if not any(int(entry["display_seed"]) == 1 for entry in seed_entries):
-        raise SystemExit("Seed 1 is required for the published-number criterion.")
+        raise SystemExit("Seed 1 is required for the seed-1 reproduction check.")
 
     cfg.setdefault("intervention", {})
     cfg["intervention"]["classes"] = classes
@@ -739,16 +745,16 @@ def main() -> None:
     print(f"Bright threshold: {bright_threshold:.6f}", flush=True)
     if skip_bright_criterions:
         print(
-            "Skipping clean_bright seed-1 published criterions because --bright-threshold "
-            f"{bright_threshold:.6f} differs from published default {DEFAULT_BRIGHT_THRESHOLD:.1f}. "
-            "clean_dim criterions remain enforced.",
+            "Skipping clean_bright seed-1 reproduction checks because --bright-threshold "
+            f"{bright_threshold:.6f} differs from the paper default {DEFAULT_BRIGHT_THRESHOLD:.1f}. "
+            "clean_dim checks remain enforced.",
             flush=True,
         )
-    print(f"uncertainty MLP checkpoint: {args.u_mlp_checkpoint}", flush=True)
+    print(f"uncertainty MLP checkpoint: {args.uncertainty_head_checkpoint}", flush=True)
     print(f"Cache npz: {args.cache_npz}", flush=True)
 
-    u_mlp = _load_u_mlp(Path(args.u_mlp_checkpoint), cfg, device)
-    head_frame = _load_head_frame(Path(args.u_mlp_checkpoint), device)
+    u_mlp = _load_u_mlp(Path(args.uncertainty_head_checkpoint), cfg, device)
+    head_frame = _load_head_frame(Path(args.uncertainty_head_checkpoint), device)
     cache_ctx = _load_cached_context(Path(args.cache_npz))
     metrics = cache_ctx["metrics"]
     delta_psi = cache_ctx["delta_psi"]

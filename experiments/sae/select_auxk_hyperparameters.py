@@ -1,12 +1,12 @@
 #!/usr/bin/env python
-"""2x2x2 ablation of (encoder_init, AuxK, BatchTopK) — or AuxK hyperparameter sweep.
+"""AuxK hyperparameter selection (Table 2), or a 2x2x2 factorial over (encoder_init, AuxK, BatchTopK).
 
 The sweep kind is selected by ``cfg.sweep`` (``"factorial"`` or ``"hyperparameter_sweep"``)
 and can be overridden on the CLI.
 
     python -m experiments.sae.select_auxk_hyperparameters --config experiments/sae/configs/auxk_selection.yaml
 
-The AuxK hyperparameter sweep is the one reported in the paper (Table 2).
+The ``hyperparameter_sweep`` kind is the AuxK hyperparameter selection reported in Table 2.
 """
 
 from __future__ import annotations

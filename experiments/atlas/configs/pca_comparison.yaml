@@ -1,0 +1,105 @@
+device: cpu   # PCA fit/score/rank/reconstruction runs on CPU from the activation cache
+
+# ---------------------------------------------------------------------------
+# PCA comparison for the layer-8 read-outs (Sec. 3.2, Appendix B.3).
+#
+# PCA is fit on CLS activations in the same normalized frame as the reference
+# dictionary: activations are z-scored with the dictionary's mu/sigma before the
+# eigendecomposition. PCA is fit only on sae_train, components are selected and
+# oriented only on concept_dev, and reported metrics are on concept_test.
+# ---------------------------------------------------------------------------
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced   # where activation_cache/ lives
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/atlas
+  timestamp_subdir: false
+
+activations:
+  layer: 8
+  fit_split: sae_train
+  recon_split: sae_reconstruction_val
+  dev_split: concept_dev
+  test_split: concept_test
+  data_batch_size: 256
+  use_cache: true
+  random_seed: 123
+
+normalization:
+  # "sae_checkpoint": use the reference dictionary's mu/sigma (identical frame).
+  # "sae_train":      recompute mu/sigma from sae_train and save with the output.
+  source: sae_checkpoint
+
+pca:
+  n_components: 256          # full rank of the 256-dim CLS state
+  reconstruction_m_values: [1, 2, 4, 8, 16, 32, 64, 128, 256]
+
+# Concept contrasts; cuts match the read-out validation configs.
+concepts:
+  clean:
+    kind: binary
+    positive: {name: clean, f_aux_max: 0.05, q_aux_max: 0.05}
+    negative: {name: auxiliary_f80_q80, f_aux_min: 0.80, q_aux_min: 0.80}
+    sae_reference:                       # z_bc, reference dictionary (Table 8)
+      latent: 640
+      test_auroc: 0.911
+      matched_ctrl_auroc: 0.787
+      causal_delta_deg: 0.057
+  auxiliary:
+    kind: binary
+    positive: {name: auxiliary_dominated, f_aux_min: 0.90, q_aux_min: 0.80}
+    negative: {name: clean, f_aux_max: 0.05, q_aux_max: 0.05}
+    sae_reference:                       # z_aux
+      latent: 195
+      test_auroc: 0.840
+      matched_ctrl_auroc: 0.827
+      causal_delta_deg: 0.16
+  charge:
+    kind: continuous
+    variable: total_charge
+    log: true                            # rank by |Spearman| over log10(total_charge)
+    binary:                              # high- vs low-charge contrast (secondary)
+      high_quantile: 0.80
+      low_quantile: 0.20
+    sae_reference:                       # z_bs
+      latent: 973
+      charge_mono: 0.92
+      causal_delta_deg: 13.95
+
+# Matched-control schemes (same as the read-out validation).
+controls:
+  quantile_bins: 8
+  min_per_class_per_bin: 5
+  random_seed: 123
+  specs:
+    n_pulses: [n_pulses]
+    total_charge: [total_charge]
+    zenith: [zenith]
+    n_non_aux: [n_non_aux]
+    size_charge: [n_pulses, total_charge]
+    size_charge_zenith: [n_pulses, total_charge, zenith]
+  # For the charge target we do not match on total_charge (that removes the target);
+  # entanglement is quantified via confound correlations instead.
+  charge_target_specs:
+    n_pulses: [n_pulses]
+    zenith: [zenith]
+
+selection:
+  top_components_per_concept: 3
+  min_test_auroc_report: 0.60
+
+confounds:
+  variables: [total_charge, n_pulses, f_aux, q_aux, zenith, azimuth]
+  spearman_flag_threshold: 0.30     # |rho| above this counts toward entanglement
+
+ranking:
+  enrichment_quantiles: [0.01, 0.05, 0.10]
+
+causal_ablation:
+  split: causal_test
+  n_fidelity_events: 8192
+
+plots:
+  enabled: true

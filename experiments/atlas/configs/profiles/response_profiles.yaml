@@ -1,0 +1,80 @@
+device: auto
+
+experiment_name: response_profiles
+
+paths:
+  checkpoint: ${POLARBERT_CHECKPOINT}
+  data_dir: ${POLARBERT_DATA_DIR}
+  sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles
+  timestamp_subdir: false
+
+activations:
+  layer: 8
+  split: concept_dev
+  use_cache: true
+  cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
+  n_batches: 512
+  data_batch_size: 256
+  random_seed: 123
+
+# Variables profiled. Each produces per-bin statistics for all latents.
+variables:
+  - name: f_aux
+    binning: fixed
+    bins: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+  - name: q_aux
+    binning: fixed
+    bins: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+
+  - name: total_charge
+    # Equal-width in log10 (not quantile): total_charge spans ~2.5 decades with a
+    # heavy tail, so equal-frequency deciles would collapse the bright tail into a
+    # single bin. Log-width bins give uniform multiplicative resolution; the extreme
+    # 1% is absorbed into the end bins.
+    binning: log_width
+    n_bins: 10
+    clip_percentiles: [0.5, 99.5]
+
+  - name: n_pulses
+    binning: quantile
+    n_bins: 10
+
+# Named latents of the reference dictionary (Table 3):
+#   640  - z_bc   (bright-clean read-out)
+#   1006 - z'_bc  (secondary clean read-out)
+#   195  - z_aux  (auxiliary activity)
+#   973  - z_bs   (brightness-associated support)
+highlighted_latents:
+  - 640
+  - 1006
+  - 195
+  - 973
+
+rank_latents:
+  enabled: true
+  top_k: 20
+
+# 2-D mean-activation heatmaps for the clean read-outs.
+two_dimensional_profiles:
+  - x: f_aux
+    y: total_charge
+    y_transform: log1p       # informational; charge bins are log-width
+    statistic: mean_activation
+    highlighted_latents: [640, 1006]
+
+  - x: q_aux
+    y: total_charge
+    y_transform: log1p
+    statistic: mean_activation
+    highlighted_latents: [640, 1006]
+
+  - x: f_aux
+    y: n_pulses
+    statistic: mean_activation
+    highlighted_latents: [640, 1006]
+
+stability:
+  compute_rank_stability_across_bins: true
+  top_k_per_bin: 20

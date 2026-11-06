@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Register trained SAE checkpoints in ``$NFM_ARTIFACT_ROOT`` so the analysis configs find them.
+"""Register trained dictionary (SAE) checkpoints in ``$NFM_ARTIFACT_ROOT`` so the analysis configs find them.
 
 The analysis configs refer to SAEs by filename only, e.g.
 ``${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt``. Training writes checkpoints with
@@ -11,9 +11,9 @@ these names into per-run directories; this script links (or copies) them into
     python -m experiments.sae.register_dictionaries --copy per_layer_dictionaries/layer_*/sae_*.pt
 
 Several training runs produce identically named files (the reference configuration
-also appears in the sweeps), so existing entries are never overwritten unless
+also appears in the grids), so existing entries are never overwritten unless
 ``--force`` is given. Register the dedicated run first (``reference_dictionary`` for the
-reference dictionary).
+reference dictionary: expansion 4, k=16, seed 1).
 """
 
 from __future__ import annotations

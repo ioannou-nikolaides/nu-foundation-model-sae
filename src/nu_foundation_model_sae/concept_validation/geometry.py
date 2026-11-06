@@ -10,8 +10,9 @@ features (centroids, spreads, regional charge fractions, per-string charge
 distribution) that mirror how a physicist would summarise *where in the detector*
 an event deposited its light.
 
-These features are the substrate for the geometry concept-isolation and response-
-profiling experiments. They answer: does the SAE represent detector geometry?
+These features are the substrate for the geometry association-step and response-
+profiling experiments (Appendix B.4). They address whether the SAE represents
+detector geometry.
 
 All functions are vectorised over a batch and share the charge inversion used by
 :func:`nu_foundation_model_sae.data.batch_auxiliary_metrics`, so a
@@ -81,7 +82,7 @@ class DetectorGeometry:
           3. default — the last ``N_DEEPCORE_STRINGS`` strings (78..85), which are
              the physical DeepCore infill strings at small radius.
 
-        not_requested: the default uses the standard Kaggle string ordering. If a future
+        Note: the default uses the standard Kaggle string ordering. If a future
         dataset reorders sensors, pass an explicit ``deepcore_strings`` /
         ``deepcore_sensor_ids`` list in the config instead of relying on it.
         """

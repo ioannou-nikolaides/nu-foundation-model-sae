@@ -1,8 +1,8 @@
 """Hard-criterion unit tests for the morphology features.
 
-Two synthetic-physics checks (task spec) plus a NaN-safety check. The check
-functions are importable so the criterion driver can invoke them and raise
-``SystemExit`` before any concurrent submission (they raise ``AssertionError`` on
+Two synthetic-physics checks plus a NaN-safety check. The check
+functions are importable so a driver script can invoke them and raise
+``SystemExit`` before launching a full run (they raise ``AssertionError`` on
 failure, which the driver converts to ``SystemExit``).
 """
 

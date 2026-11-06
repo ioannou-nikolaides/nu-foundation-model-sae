@@ -4,16 +4,16 @@ experiment_name: latent_973_clean_threshold_validation
 latent_id: 973
 concept_name: clean_threshold
 
-# exp=4 final SAE (reference dictionary). Charge-dependent clean feature.
+# Reference dictionary (expansion 4, k=16, seed 1). z_bs (973): brightness-associated support latent.
 # Response profile:
-#   cts = 0.878  — 2nd-highest clean-threshold score after 640 (0.945)
+#   cts = 0.878  — 2nd-highest clean-threshold score after z_bc (0.945)
 #   css = 0.00   — charge-dependent: clean preference vanishes at high charge
 #   ams = -0.855 — strongly anti-correlated with f_aux
-# Isolation:
+# Association step (concept_dev):
 #   AUROC = 0.561, delta = 1.361 (highest delta), top1_enrich = 2.07x
 #   firing rate = 0.406 (dense), min_control_auroc = 0.561, survives_controls = False
-# Strong mean clean preference but dense and charge-confounded — low AUROC despite high cts.
-# Validation on independent concept_test characterises the charge-dependent behaviour.
+# Strong mean clean preference but dense and charge-confounded: low AUROC despite high cts.
+# Validation on the held-out concept_test split characterises the charge-dependent behaviour.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -24,7 +24,7 @@ paths:
 
 activations:
   layer: 8
-  split: concept_test        # paper-grade disjoint split
+  split: concept_test        # validation split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
@@ -37,7 +37,7 @@ positive_class:
     q_aux_max: 0.05
 
 negative_class:
-  name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+  name: auxiliary_f80_q80
   cuts:
     f_aux_min: 0.80
     q_aux_min: 0.80
@@ -96,7 +96,7 @@ causal_ablation:
     n: 20
   report_subsets:
     - clean_f05_q05
-    - auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+    - auxiliary_f80_q80
     - all_events
 
 thresholds:

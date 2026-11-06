@@ -8,7 +8,7 @@ The selection rule (see ``choose_best_row``) is feasibility-first:
   3. If no run passes, fall back to a weighted ``objective_score``.
 
 Constraints come from a plain dict (loaded from YAML), not argparse, so this
-module is reusable across the grid, ablation and baseline drivers.
+module is reusable across the grid, AuxK-selection and baseline drivers.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def write_rows_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
             writer.writerow(row)
 
 
-# Default objective constraints (the same values that picked the Step B selected model).
+# Default objective constraints (the values used to select the reference dictionary, Table 2).
 DEFAULT_OBJECTIVE: Dict[str, Any] = {
     "min_r2_raw": 0.97,
     "min_r2_norm": 0.94,

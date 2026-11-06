@@ -1,21 +1,20 @@
 #!/usr/bin/env python
-"""Post-training characterization: functionally_trained SAE vs. canonical activation SAE.
+"""Post-training characterization of a functionally trained dictionary vs. the reference dictionary (Appendix C.4).
 
-Side-by-side comparison on `sae_reconstruction_val` (never used for concept
-selection): output fidelity (the functionally_trained SAE should WIN -- that is its training
-objective), activation-space R2 at the hook (the functionally_trained SAE may LOSE --
-expected, a known pure-functionally_trained trade-off), patched-pass angular error vs. truth
-(must stay near the ~58.4 deg backbone baseline), dead latents / firing-rate
-density, and an off-distribution check (||reconstruction - x|| and
-cosine(reconstruction, x) in raw activation space).
+Side-by-side comparison on `sae_reconstruction_val` (not used for concept selection):
+output fidelity (the functionally trained dictionary is expected to win, as this is its
+training objective), activation-space R2 at the hook (it may lose, a known trade-off of
+purely functional training), patched-pass angular error vs. truth (should stay near the
+~58.4 deg backbone baseline), dead latents and firing-rate density, and an
+off-distribution check (||reconstruction - x|| and cosine(reconstruction, x) in raw
+activation space).
 
-Reuses existing primitives throughout: `evaluate_topk_sae` (activation-space
-metrics, unchanged by the training objective since it just runs the model's
-standard forward), `fidelity_metrics` (aggregation output-fidelity numbers,
-identical convention to every fidelity report in this program), and
-`patch_latents` with an empty ops list (full, unmodified SAE reconstruction
-patched in) for the per-event arrays needed for medians and the vs.-truth
-metric.
+Uses `evaluate_topk_sae` (activation-space metrics), `fidelity_metrics` (output-fidelity
+numbers) and `patch_latents` with an empty ops list (full, unmodified reconstruction
+patched in) for the per-event arrays needed for medians and the vs.-truth metric.
+
+Inputs: a YAML config and the two dictionary checkpoints. Outputs:
+characterization_table.csv and sanity_check_4.json in the output directory.
 """
 
 from __future__ import annotations
@@ -81,7 +80,7 @@ def characterize_one(
         "name": name,
         "checkpoint": str(sae_path),
         "objective": ckpt.get("row", {}).get("objective", "activation_mse"),
-        # Output fidelity (functionally_trained should win).
+        # Output fidelity (the functionally trained dictionary should win).
         "fid_angle_sae_mean": fid["fid_angle_sae"],
         "fid_angle_sae_median": float(np.median(prediction_shift)),
         "fid_angle_mean_ablation": fid["fid_angle_mean"],
@@ -90,7 +89,7 @@ def characterize_one(
         "patched_vs_truth_mean": float(np.mean(patched_vs_truth)),
         "patched_vs_truth_median": float(np.median(patched_vs_truth)),
         "baseline_vs_truth_mean": float(np.mean(baseline_err)),
-        # Activation-space fidelity (functionally_trained may lose -- expected).
+        # Activation-space fidelity (the functionally trained dictionary may lose).
         "r2_raw": act_metrics.r2_raw,
         "r2_norm": act_metrics.r2_norm,
         "mse_raw": act_metrics.mse_raw,
@@ -103,8 +102,8 @@ def characterize_one(
         "frac_dense_gt_50pct": act_metrics.frac_dense_gt_50pct,
         "decoder_cos_max_mean": act_metrics.decoder_cos_max_mean,
         "l2_ratio": act_metrics.l2_ratio,
-        # Off-distribution check (known pure-functionally_trained pathology: reconstructing far
-        # off the activation manifold while still preserving the output).
+        # Off-distribution check (known pathology of purely functional training: reconstructing
+        # far off the activation manifold while still preserving the output).
         "recon_minus_x_norm_mean": float(recon_err.mean()),
         "recon_minus_x_norm_median": float(recon_err.median()),
         "recon_x_cosine_mean": float(cos_sim.mean()),
@@ -117,7 +116,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--canonical-checkpoint", type=Path, required=True)
-    parser.add_argument("--functionally_trained-checkpoint", type=Path, required=True)
+    parser.add_argument("--functionally-trained-checkpoint", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--device", default=None)
     args = parser.parse_args()
@@ -152,7 +151,7 @@ def main() -> None:
     fid_x, fid_l, fid_truths, fid_base = collect_fidelity_set(head_model, data_dir, n_fid, batch_size, device, start=start, end=end)
 
     rows = []
-    for name, path in (("canonical_activation_sae", args.canonical_checkpoint), ("functionally_trained_output_sae", args.functionally_preserving_checkpoint)):
+    for name, path in (("canonical_activation_sae", args.canonical_checkpoint), ("functionally_trained_output_sae", args.functionally_trained_checkpoint)):
         print(f"\n=== Characterizing {name} ({path}) ===")
         row = characterize_one(name, path, backbone, head_model, val_raw, fid_x, fid_l, fid_truths, fid_base, device, batch_size)
         rows.append(row)
@@ -169,44 +168,37 @@ def main() -> None:
         "canonical_fid_angle_sae_mean": canon["fid_angle_sae_mean"],
         "functionally_trained_fid_angle_sae_mean": functionally_trained["fid_angle_sae_mean"],
     }
-    # Sanity 4, GRADED (see the the corresponding analysis method note for the full
-    # rationale). The task's original form hard-fails unless the functionally_trained SAE beats
-    # the canonical activation SAE on output fidelity, on the assumption that
-    # the functionally_trained objective must win its own metric. Three increasingly-careful
-    # training attempts (jobs //: 53.3° -> 1.99° ->
-    # 1.28°) show the functionally_trained SAE converges *stably* to a genuine, high-fidelity
-    # functional reconstruction (~1.3°, cos ~0.9992 with the head output) but
-    # cannot beat the canonical 0.65° -- and cannot be pushed lower without the
-    # scale-invariance instability reasserting (the head normalizes away output
-    # magnitude, so the output loss is scale-degenerate). Per the run owner's
-    # explicit guidance, a stably-converged functionally_trained dictionary that simply lacks
-    # fidelity HEADROOM over the activation SAE is a genuine finding, not a
-    # broken run, and the concept analysis should proceed on it. We therefore
-    # hard-fail ONLY on catastrophic fidelity (training genuinely broke, e.g.
-    # attempt 1's 53°); otherwise we record "no fidelity headroom" and proceed.
+    # Sanity 4 is graded. A stably trained functionally trained dictionary converges to a
+    # high-fidelity functional reconstruction (~1.3°, cos ~0.9992 with the head output) but
+    # need not beat the reference dictionary's 0.65°, and cannot be pushed lower without the
+    # scale-invariance instability reasserting (the head normalizes away output magnitude,
+    # so the output loss is scale-degenerate). A stably converged dictionary that simply
+    # lacks fidelity headroom over the reference dictionary is a valid result, and the
+    # concept analysis proceeds on it. The check therefore hard-fails only on catastrophic
+    # fidelity (training failed); otherwise it records "no fidelity headroom" and proceeds.
     catastrophic_deg = float(cfg.get("sanity", {}).get("catastrophic_fidelity_deg", 5.0))
     functionally_trained_fid = float(functionally_trained["fid_angle_sae_mean"])
     checks["catastrophic_fidelity_deg_threshold"] = catastrophic_deg
     checks["training_catastrophic"] = bool(functionally_trained_fid > catastrophic_deg)
     checks["functionally_trained_fidelity_headroom_over_canonical"] = bool(functionally_trained_fid < canon["fid_angle_sae_mean"])
-    print(f"\n[sanity 4] functionally_trained output fidelity: {functionally_trained_fid:.4f}° vs canonical {canon['fid_angle_sae_mean']:.4f}° "
+    print(f"\n[sanity 4] functionally trained output fidelity: {functionally_trained_fid:.4f}° vs reference {canon['fid_angle_sae_mean']:.4f}° "
           f"(beats canonical: {checks['functionally_trained_fidelity_beats_canonical_mean']})")
     if checks["training_catastrophic"]:
         raise SystemExit(
-            f"Sanity 4 FAILED (CATASTROPHIC): functionally_trained SAE output fidelity ({functionally_trained_fid:.4f}°) exceeds the "
-            f"catastrophic-fidelity floor ({catastrophic_deg}°) -- training genuinely did not converge to a "
+            f"Sanity 4 FAILED (CATASTROPHIC): functionally trained dictionary output fidelity ({functionally_trained_fid:.4f}°) exceeds the "
+            f"catastrophic-fidelity floor ({catastrophic_deg}°) -- training did not converge to a "
             f"functional reconstruction. Stop before any concept analysis."
         )
     if not checks["functionally_trained_fidelity_beats_canonical_mean"]:
         print(
-            f"[sanity 4] NOTE: functionally_trained SAE ({functionally_trained_fid:.4f}°) does not beat the canonical activation SAE "
-            f"({canon['fid_angle_sae_mean']:.4f}°), but IS a genuine high-fidelity functional reconstruction "
-            f"(<{catastrophic_deg}° floor). Recording 'no fidelity headroom' and PROCEEDING to the concept "
-            f"analysis -- this is a reportable result about the functionally_trained objective on a scale-normalizing head, "
-            f"not a training failure. See the corresponding analysis."
+            f"[sanity 4] NOTE: functionally trained dictionary ({functionally_trained_fid:.4f}°) does not beat the reference dictionary "
+            f"({canon['fid_angle_sae_mean']:.4f}°), but is a high-fidelity functional reconstruction "
+            f"(<{catastrophic_deg}° floor). Recording 'no fidelity headroom' and proceeding to the concept "
+            f"analysis; this is a result about the functional objective on a scale-normalizing head, "
+            f"not a training failure."
         )
     else:
-        print("[sanity 4] OK: functionally_trained SAE beats the canonical activation SAE on output fidelity.")
+        print("[sanity 4] OK: functionally trained dictionary beats the reference dictionary on output fidelity.")
     write_json(out_dir / "sanity_check_4.json", checks)
     print(json.dumps({"out_dir": str(out_dir), "functionally_trained_fid_deg": functionally_trained_fid, "headroom": checks["functionally_trained_fidelity_beats_canonical_mean"]}, indent=2))
 

@@ -1,5 +1,14 @@
 #!/usr/bin/env python
-"""Cross-seed within-clean brightness readout from cached CLS activations."""
+"""Brightness-clean read-out replicated across the four dictionary seeds.
+
+For each dictionary seed (display seeds 1-4), scores latents on bright-clean vs
+dim-clean events (within clean events) using cached CLS activations, applies the
+matched-control validation, and checks that the seed-1 reference dictionary
+reproduces the expected survivors and AUROCs (z_bc / z'_bc; Sec. 3.3, B.5).
+Inputs: config YAML, cached concept_dev / concept_test activations.
+Outputs: per-seed CSV/JSON tables, a Markdown summary, and the seed-1
+reproduction criterion.
+"""
 
 from __future__ import annotations
 
@@ -377,7 +386,7 @@ def main() -> None:
     ap.add_argument(
         "--cross-seed-config",
         type=Path,
-        default=Path("experiments/atlas/configs/concepts/cross_seed_brightness_support.yaml"),
+        default=Path("experiments/atlas/configs/concepts/brightness_support_replication.yaml"),
     )
     ap.add_argument(
         "--dev-cache",

@@ -9,7 +9,7 @@ paths:
 
 activations:
   layer: 8
-  split: concept_dev        # paper-grade disjoint split
+  split: concept_dev        # discovery split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
@@ -17,7 +17,7 @@ activations:
 
 concept:
   positive: {name: clean_f05_q05, f_aux_max: 0.05, q_aux_max: 0.05}
-  negative: {name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80, f_aux_min: 0.80, q_aux_min: 0.80}
+  negative: {name: auxiliary_f80_q80, f_aux_min: 0.80, q_aux_min: 0.80}
   strongly_noisy_f_aux_min: 0.80
 
 ranking:

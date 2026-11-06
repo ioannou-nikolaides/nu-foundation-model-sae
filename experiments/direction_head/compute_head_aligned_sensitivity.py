@@ -1,24 +1,26 @@
 #!/usr/bin/env python
-"""Functional characterization of the frozen direction head's head-aligned sensitivity at L8 CLS.
+"""Head-aligned sensitivity basis of the frozen direction head at the layer-8 CLS site (Appendix A.3).
 
-The causal computation of the direction head is not organized around any of the
-nine human-named concepts tested. This analysis therefore characterizes the causal
-directions functionally (dictionary-independently, via the head's Jacobian) and
-lets the data propose what they are.
+The direction head's computation is not organized around any of the nine human-named
+concepts tested. This analysis characterizes the head-aligned directions functionally
+(dictionary-independently, via the head's Jacobian) and compares them with named probes,
+PCA axes and SAE decoder directions.
 
 Exploratory by design: it proposes candidate structure and does not validate new
 concepts.
 
-Runtime: every step is wrapped so a
-crash logs + writes a partial marker + CONTINUES; all caches are computed once up
-front and checkpointed to disk; a top-level manifest.json records done/failed/
-skipped per step; no step depends on a threshold from another step's output.
-Failures are logged and never block later steps.
+Runtime: every step is wrapped so that a crash logs the error, writes a partial marker and
+continues; all caches are computed once up front and checkpointed to disk; a top-level
+manifest.json records done/failed/skipped per step; no step depends on a threshold from
+another step's output. Failures are logged and never block later steps.
 
-Object of study: the head's local sensitivity J_i = d(unit output)/d(h_i) at the
-L8 CLS activation, in the SAE-normalized 256-d frame (mu/sigma from the canonical
-activation SAE reference_dictionary -- the frame in which the named probes, PCA axes, and SAE
-decoders all live). Everything is compared to this Jacobian ground truth.
+Object of study: the head's local sensitivity J_i = d(unit output)/d(h_i) at the layer-8
+CLS activation, in the 256-d normalized frame (mu/sigma of the reference dictionary, the
+frame in which the named probes, PCA axes and SAE decoders all live). Everything is
+compared to this Jacobian.
+
+Inputs: a YAML config (configs/head_aligned_sensitivity.yaml). Outputs: per-step
+directories with JSON/NPZ results, cached arrays and manifest.json in --output-dir.
 """
 
 from __future__ import annotations
@@ -60,7 +62,7 @@ class Manifest:
 
 def run_step(name: str, fn: Callable[[], Any], manifest: Manifest, out_dir: Path) -> Any:
     """Run one step guarded: log start, catch any exception, write a partial
-    marker, update the manifest, and RETURN None on failure so the run continues."""
+    marker, update the manifest, and return None on failure so the run continues."""
     sdir = out_dir / name
     sdir.mkdir(parents=True, exist_ok=True)
     print(f"\n{'='*70}\n[step] {name} START\n{'='*70}", flush=True)
@@ -71,7 +73,7 @@ def run_step(name: str, fn: Callable[[], Any], manifest: Manifest, out_dir: Path
         manifest.set_step(name, "done", seconds=round(dt, 1))
         print(f"[step] {name} DONE in {dt:.1f}s", flush=True)
         return result
-    except Exception as exc:  # noqa: BLE001 -- robustness run must never abort
+    except Exception as exc:  # noqa: BLE001 -- a failing step must not abort the run
         dt = time.time() - t0
         tb = traceback.format_exc()
         (sdir / "FAILED.txt").write_text(tb)
@@ -91,7 +93,7 @@ def _safe_savez(path: Path, **arrays: Any) -> None:
 # ---------------------------------------------------------------------------
 
 def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict[str, Any]:
-    """Compute + checkpoint every expensive input once. Each sub-block is guarded
+    """Compute and checkpoint every expensive input once. Each sub-block is guarded
     so a partial cache still lets later steps run on whatever is available."""
     import torch
     from torch.func import jacrev, vmap
@@ -121,11 +123,11 @@ def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict
     for p in head.parameters():
         p.requires_grad = False
     C["head"] = head
-    C["backbone"] = backbone  # so the confirmation step can materialize concept_test if uncached
+    C["backbone"] = backbone  # lets the held-out step build concept_test if uncached
 
-    # activation-SAE normalization frame (mu/sigma) is a HARD prerequisite (every
-    # step works in this frame) -- allowed to abort. The two other dictionaries
-    # are optional (guarded).
+    # The reference dictionary's normalization frame (mu/sigma) is a hard prerequisite
+    # (every step works in this frame) and may abort the run. The two functionally
+    # trained dictionaries are optional (guarded).
     act_sae, mu, sigma, _ = load_sae(Path(cfg["paths"]["activation_sae"]), device)
     C["mu"], C["sigma"] = mu, sigma
     mu_d, sigma_d = mu.to(device), sigma.to(device)
@@ -152,15 +154,14 @@ def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict
         return np.concatenate(outs)
 
     def unit_head_norm(hn):
-        # Use the validated head_from_cls path and force a flat (3,) output --
-        # the DirectionalHead keeps a leading singleton dim, so a naive squeeze
-        # leaves (1,3) and jacrev/vmap then yield (b,1,3,256) which breaks every
-        # downstream reshape. reshape(-1) guarantees jacrev -> (3,256).
+        # Use the head_from_cls path and force a flat (3,) output: the DirectionalHead
+        # keeps a leading singleton dim, which would give jacrev/vmap outputs of shape
+        # (b,1,3,256). reshape(-1) guarantees jacrev -> (3,256).
         out = head_from_cls(head, (hn * sigma_d + mu_d).unsqueeze(0))
         return out.reshape(-1)
 
-    # --- defaults so a failed sub-cache leaves a well-defined (empty) value and
-    #     the steps that need it fail-safe rather than the run aborting ---
+    # --- defaults, so that a failed sub-cache leaves a well-defined (empty) value and
+    #     the steps that need it fail safely instead of aborting the run ---
     C.update({"dev": None, "h_norm_dev": None, "truth_dev": None, "cos_zenith_dev": None,
               "azimuth_dev": None, "delta_psi_dev": None, "J_dev": None, "jac_idx": None,
               "codes_dev": {}, "dev_bank": None, "bank_names": [],
@@ -204,9 +205,8 @@ def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict
             for s in range(0, n_jac, bs):
                 Js.append(jac_fn(hn_t[jac_idx[s:s + bs]]).detach().cpu().numpy().astype(np.float32))
         J = np.concatenate(Js, axis=0)
-        # Defensive: guarantee (n, out=3, in=256) regardless of the head's
-        # output-shape quirks (drop any stray singleton axes, then orient by the
-        # unambiguous 3-vs-256 sizes).
+        # Guarantee shape (n, out=3, in=256): drop stray singleton axes, then orient
+        # by the unambiguous 3-vs-256 sizes.
         J = np.squeeze(J)
         if J.ndim == 3 and J.shape[1] != 3 and J.shape[2] == 3:
             J = np.transpose(J, (0, 2, 1))
@@ -234,7 +234,7 @@ def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict
         geo = DetectorGeometry.from_config(cfg, Path(cfg["paths"]["sensor_geometry"]))
         geo_holder["geo"] = geo
         bank, names = _pulse_feature_bank(data_dir, "concept_dev", geo, int(cfg["data_batch_size"]), cfg)
-        # The bank (fresh IceCubeDataset pass) must row-align with h_norm_dev
+        # The bank (a fresh IceCubeDataset pass) must row-align with h_norm_dev
         if C["h_norm_dev"] is not None and bank.shape[0] != C["h_norm_dev"].shape[0]:
             manifest.data.setdefault("cache_failures", {})["pulse_bank_align"] = \
                 f"bank {bank.shape[0]} != h_norm {C['h_norm_dev'].shape[0]}"
@@ -254,17 +254,17 @@ def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict
     manifest.data["dicts_loaded"] = list(dicts)
     manifest.data["bank_features"] = C["bank_names"]
     manifest.data["named_directions"] = C["named"]["names"]
-    manifest.data["pulse_bank_note"] = ("open-vocab regressions (steps 5/6) run only over events with all "
-                                        "features finite -- i.e. morphology-precut-passing (higher-activity) events; "
+    manifest.data["pulse_bank_note"] = ("open-vocabulary regressions (steps 5/6) run only over events with all "
+                                        "features finite, i.e. morphology-precut-passing (higher-activity) events; "
                                         "GBM would tolerate NaN but the isfinite mask is applied uniformly.")
     manifest._flush()
     return C
 
 
 def _pulse_feature_bank(data_dir: Path, split: str, geo, batch_size: int, cfg: dict[str, Any]) -> tuple[np.ndarray, list[str]]:
-    """~35 per-event physical features from raw pulses (no backbone). Reuses the
-    geometry/morphology/aux banks + a few timing/front features. Any feature that
-    errors is dropped (logged), so the bank is best-effort."""
+    """~35 per-event physical features from raw pulses (no backbone), combining the
+    geometry, morphology and auxiliary banks with a few timing features. Any feature
+    that errors is dropped, so the bank is best-effort."""
     from polarbert.icecube_dataset import IceCubeDataset
     from nu_foundation_model_sae.concept_validation.geometry import batch_geometry_metrics
     from nu_foundation_model_sae.concept_validation.morphology import batch_morphology_metrics
@@ -296,8 +296,8 @@ def _pulse_feature_bank(data_dir: Path, split: str, geo, batch_size: int, cfg: d
             parts.setdefault(k, []).append(arr)
             key_batches[k] = key_batches.get(k, 0) + 1
         n_batches += 1
-    # Only keep keys that appeared in EVERY batch (else np.stack would fail on
-    # ragged columns). Drop bool/aux-flag helpers + label leakage.
+    # Keep only keys that appeared in every batch (else np.stack would fail on ragged
+    # columns). Drop boolean/auxiliary-flag helpers and label-derived columns.
     drop = {"precut_pass", "n_hit_doms", "n_hit_strings", "cos_zenith", "abs_cos_zenith",
             "zenith", "azimuth", "angular_error", "padding_fraction", "original_n_pulses"}
     names = [k for k in sorted(parts) if k not in drop and key_batches.get(k, 0) == n_batches]
@@ -311,7 +311,7 @@ def _pulse_feature_bank(data_dir: Path, split: str, geo, batch_size: int, cfg: d
         col = np.where(np.isfinite(col), col, np.nan)
         if ref_len is None:
             ref_len = col.shape[0]
-        if col.shape[0] != ref_len:   # paranoia: skip any residual length mismatch
+        if col.shape[0] != ref_len:   # skip any residual length mismatch
             print(f"[pulse_bank] skip {k}: len {col.shape[0]} != {ref_len}", flush=True)
             continue
         cols.append(col); kept.append(k)
@@ -322,7 +322,7 @@ def _pulse_feature_bank(data_dir: Path, split: str, geo, batch_size: int, cfg: d
 
 
 def _timing_features(x: np.ndarray, lengths: np.ndarray, raw_charge_from_feature) -> dict[str, np.ndarray]:
-    """Charge-weighted timing/front features that the named vocabulary omits."""
+    """Charge-weighted timing features that the named vocabulary omits."""
     TIME_SCALE_NS = 3.0e4
     bsz, seq, _ = x.shape
     pos = np.arange(seq)[None, :]
@@ -355,7 +355,7 @@ def _timing_features(x: np.ndarray, lengths: np.ndarray, raw_charge_from_feature
 def _named_directions(cfg: dict[str, Any], C: dict[str, Any], dicts: dict[str, Any]) -> dict[str, Any]:
     """Assemble the named-direction matrix C (columns = unit vectors in the
     normalized 256-d frame): linear probes for named concepts, PCA axes 1-20,
-    and validated SAE decoder directions."""
+    and decoder directions of validated read-outs."""
     from sklearn.linear_model import Ridge
     from sklearn.preprocessing import StandardScaler
     from nu_foundation_model_sae.concept_validation.pca_baseline import load_pca_model
@@ -393,9 +393,9 @@ def _named_directions(cfg: dict[str, Any], C: dict[str, Any], dicts: dict[str, A
                 names.append(f"probe_{nm}"); vecs.append(w / n)
         except Exception:  # noqa: BLE001
             pass
-    # PCA axes 1..20 -- only if the PCA model shares the activation-SAE mu/sigma
-    # frame; otherwise the columns live in a different scaling and would bias
-    # the subspace-overlap number, so skip them + log.
+    # PCA axes 1..20, only if the PCA model shares the reference dictionary's mu/sigma
+    # frame; otherwise the columns live in a different scaling and would bias the
+    # subspace-overlap number, so they are skipped (and logged).
     try:
         pca = load_pca_model(Path(cfg["paths"]["pca_model"]))
         act_mu = np.asarray(C["mu"].detach().cpu().numpy() if hasattr(C["mu"], "detach") else C["mu"]).reshape(-1)
@@ -403,7 +403,7 @@ def _named_directions(cfg: dict[str, Any], C: dict[str, Any], dicts: dict[str, A
         same_frame = (np.allclose(np.asarray(pca.mu).reshape(-1), act_mu, atol=1e-3, rtol=1e-3)
                       and np.allclose(np.asarray(pca.sigma).reshape(-1), act_sig, atol=1e-3, rtol=1e-3))
         if not same_frame:
-            print("[named] PCA model mu/sigma differ from the activation-SAE frame; SKIPPING PCA columns "
+            print("[named] PCA model mu/sigma differ from the reference-dictionary frame; skipping PCA columns "
                   "(would bias the overlap).", flush=True)
         else:
             for j in range(min(20, pca.components.shape[0])):
@@ -412,7 +412,7 @@ def _named_directions(cfg: dict[str, Any], C: dict[str, Any], dicts: dict[str, A
                 names.append(f"pca_{j+1}"); vecs.append(v)
     except Exception as exc:  # noqa: BLE001
         print(f"[named] PCA load failed: {exc}", flush=True)
-    # validated SAE decoder directions (activation SAE), in normalized frame
+    # decoder directions of validated read-outs (reference dictionary), in the normalized frame
     try:
         act_sae = dicts["activation"][0]
         W = act_sae.decoder.weight.detach().cpu().numpy()  # (256, hidden)
@@ -464,7 +464,7 @@ def sanity_checks(cfg: dict[str, Any], C: dict[str, Any], manifest: Manifest) ->
     except Exception as exc:  # noqa: BLE001
         manifest.set_sanity("frozen_review", error=str(exc))
 
-    # 3. reproduce activation-SAE 640 clean-vs-aux dev AUROC ~0.913
+    # 3. reproduce the z_bc (latent 640) clean-vs-auxiliary AUROC on concept_dev (~0.913)
     try:
         z = C["codes_dev"]["activation"]
         aux = C["dev"]["aux"]
@@ -498,7 +498,7 @@ def training_geometry(C: dict[str, Any], cfg: dict[str, Any]):
     def run(sdir: Path):
         J = C["J_dev"]  # (n,3,256)
         n = J.shape[0]
-        stacked = J.reshape(n * 3, J.shape[2])  # output-weighted rows
+        stacked = J.reshape(n * 3, J.shape[2])  # rows of all per-event Jacobians
         U, S, Vt = np.linalg.svd(stacked, full_matrices=False)
         spectrum = (S ** 2) / (S ** 2).sum()
         # per-event effective rank (participation ratio of singular values of each 3x256)
@@ -507,7 +507,7 @@ def training_geometry(C: dict[str, Any], cfg: dict[str, Any]):
             s = np.linalg.svd(J[i], compute_uv=False)
             p = s ** 2
             eff.append(float((p.sum() ** 2) / (p ** 2).sum() + 1e-12))
-        top = Vt[:int(cfg["training"]["top_k"])]  # (k,256) causal input directions
+        top = Vt[:int(cfg["training"]["top_k"])]  # (k,256) head-aligned input directions
         _safe_savez(sdir / "jacobian_geometry.npz", singular_values=S, spectrum=spectrum,
                     top_directions=top, per_event_eff_rank=np.array(eff))
         summary = {"n_jacobian": n, "spectrum_top10": spectrum[:10].tolist(),
@@ -525,8 +525,8 @@ def training_geometry(C: dict[str, Any], cfg: dict[str, Any]):
 
 def _ortho_basis(M: np.ndarray, tol: float = 1e-8) -> np.ndarray:
     """Rank-tolerant orthonormal basis of the column space of M (256 x m), via
-    SVD -- so a rank-deficient named matrix cannot pad the span and inflate the
-    subspace-overlap R2 the way reduced QR would."""
+    SVD, so that a rank-deficient named matrix cannot pad the span and inflate the
+    subspace-overlap R2 (as reduced QR would)."""
     if M.size == 0 or M.shape[1] == 0:
         return np.zeros((M.shape[0], 0))
     U, S, _ = np.linalg.svd(M, full_matrices=False)
@@ -534,7 +534,7 @@ def _ortho_basis(M: np.ndarray, tol: float = 1e-8) -> np.ndarray:
     return U[:, :max(r, 0)]
 
 
-def event_selection_readout_span(C: dict[str, Any], cfg: dict[str, Any]):
+def readout_span(C: dict[str, Any], cfg: dict[str, Any]):
     def run(sdir: Path):
         top = C.get("top_dirs")
         if top is None:
@@ -542,7 +542,7 @@ def event_selection_readout_span(C: dict[str, Any], cfg: dict[str, Any]):
             top = Vt[:16]
         Cn = C["named"]["C"]  # (256, m)
         results = {}
-        # subspace overlap: R2 of projecting causal directions onto span(C_named)
+        # subspace overlap: R2 of projecting head-aligned directions onto span(C_named)
         if Cn.shape[1] > 0:
             Q = _ortho_basis(Cn)  # rank-tolerant orthonormal basis of named span
             for k in (4, 8, 16):
@@ -550,18 +550,18 @@ def event_selection_readout_span(C: dict[str, Any], cfg: dict[str, Any]):
                 proj = Q @ (Q.T @ V)
                 r2 = float((proj ** 2).sum() / max((V ** 2).sum(), 1e-12))
                 results[f"named_overlap_R2_k{k}"] = r2
-            # principal angles between top-8 causal subspace and named span
+            # principal angles between the top-8 head-aligned subspace and the named span
             try:
                 s = np.linalg.svd(Q.T @ top[:8].T, compute_uv=False)
                 results["principal_angles_deg_k8"] = np.degrees(np.arccos(np.clip(s, 0, 1))).tolist()
             except Exception:  # noqa: BLE001
                 pass
-            # per-named-direction: |cos| with the top causal direction
+            # per-named-direction: |cos| with the top head-aligned direction
             per = {}
             for j, nm in enumerate(C["named"]["names"]):
                 per[nm] = float(np.abs(top[0] @ Cn[:, j]))
             results["per_named_abscos_with_v1"] = dict(sorted(per.items(), key=lambda kv: -kv[1]))
-        # per-dictionary: overlap of each SAE's causal-latent decoder dirs with the causal subspace
+        # per-dictionary: overlap of each dictionary's causal-latent decoder directions with the head-aligned subspace
         results["per_dictionary"] = _dict_overlap(C, cfg, top[:8])
         (sdir / "readout_span.json").write_text(json.dumps(results, indent=2))
         _fig_overlap(sdir / "F2_causal_vs_named_overlap.png", results)
@@ -573,7 +573,7 @@ def event_selection_readout_span(C: dict[str, Any], cfg: dict[str, Any]):
 def _dict_overlap(C: dict[str, Any], cfg: dict[str, Any], causal_sub: np.ndarray) -> dict[str, Any]:
     out = {}
     causal_latents = cfg.get("dictionary_causal_latents", {})
-    Q = _ortho_basis(causal_sub.T)  # (256,<=8) rank-tolerant orthonormal basis of the causal subspace
+    Q = _ortho_basis(causal_sub.T)  # (256,<=8) rank-tolerant orthonormal basis of the head-aligned subspace
     for name, (sae, m, sg) in C["dicts"].items():
         try:
             W = sae.decoder.weight.detach().cpu().numpy()
@@ -611,7 +611,7 @@ def intervention_perturbation(C: dict[str, Any], cfg: dict[str, Any]):
             base = unit(hn).cpu().numpy()
         rot_axes_per_dir = {}
         results = {}
-        # global reference axes to test coherence against
+        # global reference axes against which to test coherence
         z_axis = np.array([0, 0, 1.0])
         mean_axis = base.mean(0); mean_axis /= (np.linalg.norm(mean_axis) + 1e-12)
         for j in range(min(int(cfg["intervention"]["n_dirs"]), top.shape[0])):
@@ -645,7 +645,7 @@ def intervention_perturbation(C: dict[str, Any], cfg: dict[str, Any]):
 
 def step4_layer_origin(C: dict[str, Any], cfg: dict[str, Any]):
     def run(sdir: Path):
-        # Optional-and-cheap: only runs if a multi-layer cache is available.
+        # Optional and cheap: only runs if a multi-layer cache is available.
         from nu_foundation_model_sae.cache import find_compatible_cache
         want = [int(l) for l in cfg["step4"].get("layers", [2, 3, 4, 7, 8])]
         hit = find_compatible_cache(Path(cfg["paths"]["cache_root"]), Path(cfg["paths"]["data_dir"]),
@@ -654,7 +654,7 @@ def step4_layer_origin(C: dict[str, Any], cfg: dict[str, Any]):
             (sdir / "SKIPPED.txt").write_text(f"No multi-layer concept_dev cache covering {want}; skipped gracefully.")
             print(f"[step4] no multi-layer cache for {want}; SKIP", flush=True)
             return {"skipped": True}
-        # (present-but-light) report which layers are cached; deeper alignment left to a follow-up
+        # Report which layers are cached.
         (sdir / "layer_cache.json").write_text(json.dumps({"cache": str(hit), "layers_requested": want}, indent=2))
         return {"cache": str(hit)}
     return run
@@ -667,7 +667,7 @@ def step5_open_vocab(C: dict[str, Any], cfg: dict[str, Any]):
         from sklearn.preprocessing import StandardScaler
         bank = C.get("dev_bank"); names = C.get("bank_names")
         if bank is None or not names:
-            (sdir / "SKIPPED.txt").write_text("dev pulse bank unavailable; open-vocab regression skipped.")
+            (sdir / "SKIPPED.txt").write_text("dev pulse bank unavailable; open-vocabulary regression skipped.")
             return {"skipped": True}
         m = np.all(np.isfinite(bank), axis=1)
         Xb = bank[m]; sc = StandardScaler().fit(Xb); Xs = sc.transform(Xb)
@@ -675,7 +675,7 @@ def step5_open_vocab(C: dict[str, Any], cfg: dict[str, Any]):
         top = C.get("top_dirs")
         if top is None:
             J = C["J_dev"]; _, _, Vt = np.linalg.svd(J.reshape(-1, J.shape[2]), full_matrices=False); top = Vt[:16]
-        # causal coordinates = projections of h_norm onto top Jacobian directions
+        # head-aligned coordinates = projections of h_norm onto the top Jacobian directions
         coords = {f"causal_dir_{j}": C["h_norm_dev"] @ top[j] for j in range(min(int(cfg["step5"]["n_dirs"]), top.shape[0]))}
         summary = {}
         for cname, cvec in coords.items():
@@ -710,7 +710,7 @@ def step6_heldout(C: dict[str, Any], cfg: dict[str, Any]):
         from nu_foundation_model_sae.concept_validation.geometry import DetectorGeometry
         s5 = C.get("step5_summary")
         if not s5:
-            (sdir / "SKIPPED.txt").write_text("the preceding step produced no summary; nothing to confirm.")
+            (sdir / "SKIPPED.txt").write_text("the open-vocabulary step produced no summary; nothing to confirm.")
             return {"skipped": True}
         ranked = sorted(((k, v) for k, v in s5.items() if "gbm_r2" in v), key=lambda kv: -kv[1]["gbm_r2"])[:3]
         top = C.get("top_dirs")
@@ -719,7 +719,7 @@ def step6_heldout(C: dict[str, Any], cfg: dict[str, Any]):
                 (sdir / "SKIPPED.txt").write_text("No Jacobian (J_dev) available; cannot confirm.")
                 return {"skipped": True}
             J = C["J_dev"]; _, _, Vt = np.linalg.svd(J.reshape(-1, J.shape[2]), full_matrices=False); top = Vt[:16]
-        # collect concept_test h_norm + pulse bank (backbone stored so an uncached split can be built)
+        # collect concept_test h_norm and the pulse bank (backbone is kept so an uncached split can be built)
         device = C["device"]; layer = C["layer"]
         acts, *_ = collect_or_load_split(model=C.get("backbone"), data_dir=Path(cfg["paths"]["data_dir"]),
                                          split_name="concept_test", layers=[layer],
@@ -797,8 +797,8 @@ def main() -> None:
     manifest = Manifest(out_dir / "manifest.json")
     print(f"Output: {out_dir}", flush=True)
 
-    # Caches are the one hard dependency: guard them but if they fail entirely,
-    # each step will also fail-safe (and be recorded) rather than aborting.
+    # Caches are the one hard dependency: if they fail entirely, each step also
+    # fails safely (and is recorded) instead of aborting.
     C = run_step("caches", lambda sdir: build_caches(cfg, out_dir, manifest), manifest, out_dir)
     if C is None:
         manifest.set_step("ALL", "aborted", reason="cache build failed; see caches/FAILED.txt")
@@ -807,7 +807,7 @@ def main() -> None:
 
     run_step("sanity", lambda sdir: sanity_checks(cfg, C, manifest), manifest, out_dir)
     run_step("training_geometry", training_geometry(C, cfg), manifest, out_dir)
-    run_step("event_selection_readout_span", event_selection_readout_span(C, cfg), manifest, out_dir)
+    run_step("readout_span", readout_span(C, cfg), manifest, out_dir)
     run_step("intervention_perturbation", intervention_perturbation(C, cfg), manifest, out_dir)
     run_step("step4_layer_origin", step4_layer_origin(C, cfg), manifest, out_dir)
     run_step("step5_open_vocab", step5_open_vocab(C, cfg), manifest, out_dir)

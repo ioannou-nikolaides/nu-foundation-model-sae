@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""Analysis E -- input-perturbation response test (the monitoring-dashboard demo).
+"""Input-perturbation response test for the named read-outs (Sec. 3.3).
 
-Perturb events at the PULSE level, re-encode through the frozen backbone + the
-canonical seed-1 SAE (reference_dictionary), and read out the change in named-latent
-activations vs a paired no-op re-encode control. Two purposes: (a) input-side
-validation of the feature labels; (b) the monitoring demo.
+Perturb events at the pulse level, re-encode through the frozen backbone and the reference
+dictionary (expansion 4, k=16, seed 1), and read out the change in named-latent activations
+against a paired no-op re-encode control. The test checks the labels of the read-outs from the
+input side and demonstrates their use for monitoring.
 
 Perturbations (all at pulse level, then full re-encode):
   P1 inject synthetic auxiliary pulses (+10%, +30% of n_pulses; aux flag=1;
@@ -13,16 +13,16 @@ Perturbations (all at pulse level, then full re-encode):
   P2 random pulse dropout (10%, 30%; compact valid pulses, reduce length);
   P3 global charge scaling (x0.7, x1.3; charge feature += log10(s)/3; flags kept).
 
-Readout per perturbation: mean Delta activation of the atlas watchlist
-[640,1006,195,973,946] and of the 30 highest-|ams| latents, vs a paired no-op
-re-encode (same events, no perturbation -- guards nondeterminism).
+Read-out per perturbation: mean change in activation of the named latents
+[640 (z_bc), 1006 (z'_bc), 195 (z_aux), 973 (z_bs), 946] and of the 30 highest-|ams| latents,
+against a paired no-op re-encode (same events, no perturbation; guards against nondeterminism).
 
-Pre-registered directional predictions: P1 -> 195 up, 640 down; P2 -> 973 down,
-640 down; P3 -> 973 tracks scale monotonically, 195 flat. Verdict per prediction
-(report time): sign correct AND |Delta| > 3x the no-op spread.
+Expected directions: P1 -> 195 up, 640 down; P2 -> 973 down, 640 down; P3 -> 973 tracks the
+scale monotonically, 195 flat. A prediction counts as met if the sign is correct and
+|Delta| > 3x the no-op spread.
 
-Criterion: no-op re-encode reproduces cached activations (max abs diff < tol) before
-any perturbation runs.
+Sanity check: the no-op re-encode must reproduce the cached activations (max abs diff < tol)
+before any perturbation runs.
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ def main():
                                                  n_events=n_events * 3, batch_size=bs, device=device,
                                                  start=start, end=end)
     x = x_t.numpy(); l = l_t.numpy().astype(np.int64)
-    # stratify over 4 quality-brightness classes: clean/aux x bright/dim (median splits)
+    # stratify over 4 quality-brightness classes: low/high f_aux x dim/bright (median splits)
     m = batch_auxiliary_metrics(x, l, None)
     faux = m["f_aux"]; tq = m["total_charge"]
     aux_hi = faux > np.median(faux); bright = tq > np.median(tq)
@@ -157,7 +157,7 @@ def main():
             sel.append(rng.choice(idxc, size=min(per, idxc.size), replace=False))
     sel = np.sort(np.concatenate(sel))[:n_events]
     x, l = x[sel], l[sel]
-    # top-30 |ams| latents from the seed-1 response scores
+    # top-30 |ams| latents from the reference-dictionary response scores
     ams = _load_ams(Path(cfg["paths"]["response_scores"]))
     top_ams = [int(k) for k, _ in sorted(ams.items(), key=lambda kv: -abs(kv[1]))[:30]] if ams else []
     report_latents = sorted(set(WATCHLIST + top_ams))
@@ -166,12 +166,12 @@ def main():
     cls0 = _cls_l8(backbone, torch.tensor(x), torch.tensor(l), layer, device, bs)
     z0 = _encode(sae, cls0, mu, sigma, device, bs)
 
-    # --- criterion: no-op re-encode reproduces baseline ---
+    # --- sanity check: no-op re-encode reproduces baseline ---
     def _criterion(sdir):
         cls_noop = _cls_l8(backbone, torch.tensor(x), torch.tensor(l), layer, device, bs)
         z_noop = _encode(sae, cls_noop, mu, sigma, device, bs)
         d = float(np.max(np.abs(z_noop - z0)))
-        noop_spread = np.std(z_noop - z0, axis=0)  # per-latent no-op spread (for the >3x verdict)
+        noop_spread = np.std(z_noop - z0, axis=0)  # per-latent no-op spread (for the 3x criterion)
         _safe_savez(sdir / "noop.npz", noop_spread=noop_spread)
         res = {"noop_max_abs_diff": d, "tol": tol, "passed": d < tol}
         (sdir / "criterion.json").write_text(json.dumps(res, indent=2))
@@ -181,9 +181,9 @@ def main():
         return {"noop_spread": noop_spread}
     criterion = run_step("criterion_noop_reencode", _criterion, manifest, out_dir)
     if criterion is None:
-        (out_dir / "CRITERION_NOT_MET.txt").write_text("no-op re-encode criterion failed; input-perturbation analysis skipped.")
+        (out_dir / "CRITERION_NOT_MET.txt").write_text("no-op re-encode sanity check failed; input-perturbation analysis skipped.")
         manifest.data["finished"] = time.strftime("%Y-%m-%d %H:%M:%S"); manifest._flush()
-        print("CRITERION FAILED -> input-perturbation analysis skipped", flush=True); return
+        print("SANITY CHECK FAILED -> input-perturbation analysis skipped", flush=True); return
     noop_spread = criterion["noop_spread"]
 
     perts = {

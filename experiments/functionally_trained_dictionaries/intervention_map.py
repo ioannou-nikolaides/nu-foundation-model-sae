@@ -1,19 +1,21 @@
 #!/usr/bin/env python
-"""Causal map of the existing functionally_trained dictionary vs. the full concept vocabulary.
+"""Causal map of the functionally trained dictionary against the concept vocabulary (Appendix C.4).
 
-Decision run (D1 vs D2): are the functionally-trained dictionary's causal
-latents nameable against ANY concept axis the program defined -- quality,
-auxiliary, energy, zenith (up/down, horizon/vertical), azimuth, depth,
-morphology, error -- or are they uninterpretable dense support_coordinates?
+Decision run: are the functionally trained (e2e) dictionary's causal latents nameable against any
+concept axis used in the paper (clean vs auxiliary-dominated, brightness, zenith up/down,
+horizon/vertical, azimuth, detector depth, morphology, error), or are they uninterpretable dense
+support coordinates? Outcome D1 means at least one (latent, concept) pair is both causal and
+concept-selective; D2 means none is.
 
-Characterization of an EXISTING artifact (functionally_trained SAE checkpoint from );
-no new training, no iteration on the outcome. Everything below reuses the frozen
-published class definitions, control schemes, and primitives -- nothing is
-re-derived.
+Characterization of an existing checkpoint; no training happens here. The contrast definitions,
+matched-control schemes and primitives are reused from the atlas / direction-head experiments.
 
-INDEX-COLLISION WARNING: functionally_trained latent indices are DICTIONARY-LOCAL. Never describe
-an functionally_trained latent with an activation-SAE feature name (e.g. "640"): the two
-dictionaries are different bases at the same site.
+Modes: full (single process), training (removal of one shard of target latents; array-friendly)
+and aggregation (combine shards, run isolation and selectivity, write the decision).
+
+Index collision warning: latent indices of the functionally trained dictionary are local to it.
+Never describe such a latent with a reference-dictionary name (e.g. "640"): the two dictionaries
+are different bases at the same site.
 """
 
 from __future__ import annotations
@@ -46,12 +48,11 @@ from nu_foundation_model_sae.fidelity import angular_error_deg, build_directiona
 from nu_foundation_model_sae.io import load_config, load_polarbert_model
 from nu_foundation_model_sae.splits import resolve_split
 
-# Default Step-1 identity hard criterion = latent 8's published numbers from
-# the corresponding analysis (the  one-shot checkpoint). It is checkpoint-specific,
-# so a relaunch on a DIFFERENT functionally_trained dictionary (e.g. a sweep checkpoint) must
-# override it via cfg["training"]["identity_criterion"] (typically enabled: false, since
-# there is no per-checkpoint reference number -- the hook/patch path is the same
-# validated code, only the checkpoint differs).
+# Default identity check: latent 8 of the reference functionally trained checkpoint must reproduce
+# its recorded clean-subset removal numbers. The check is checkpoint-specific, so a run on a
+# different functionally trained dictionary (e.g. a sweep checkpoint) must override it via
+# cfg["training"]["identity_criterion"] (typically enabled: false, since there is no reference
+# number for that checkpoint; the write path is the same code, only the checkpoint differs).
 DEFAULT_IDENTITY_CRITERION = {
     "enabled": True, "latent": 8,
     "expected_delta_clean": 2.309, "expected_z": 94.1, "tol_deg": 0.05, "tol_z": 3.0,
@@ -83,12 +84,12 @@ def _stats(v: list[float]) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Contrast specification (frozen definitions; each returns pos/neg masks)
+# Contrast specification (fixed definitions; each returns pos/neg masks)
 # ---------------------------------------------------------------------------
 
 def build_contrasts(metrics_dev: dict[str, np.ndarray]) -> list[dict[str, Any]]:
     """One entry per binary isolation contrast. `pos`/`neg` are callables
-    metrics -> bool mask so the SAME frozen definition applies to every split.
+    metrics -> bool mask so the same definition applies to every split.
     `forbidden` lists variables that must never appear in a matching scheme
     (leakage guard, asserted in code). `schemes` are the matched-control field
     sets. Percentile-based thresholds are computed on concept_dev only."""
@@ -97,7 +98,7 @@ def build_contrasts(metrics_dev: dict[str, np.ndarray]) -> list[dict[str, Any]]:
     auxiliary_dominated_cuts = specs["clean"]["negative_class"]["cuts"]  # f_aux>0.80 & q_aux>0.80
     aux_pos_cuts = specs["auxiliary"]["positive_class"]["cuts"]       # f_aux>0.90 & q_aux>0.80
 
-    # energy-within-clean: frozen adjusted thresholds from the corresponding analysis
+    # brightness within clean events: bright-clean (Q_tot >= 160 p.e.) vs dim-clean (Q_tot <= 122.16 p.e.)
     ewc_pos = {"f_aux_max": 0.05, "q_aux_max": 0.05, "total_charge_min": ENERGY_BRIGHT_THRESHOLD}
     ewc_neg = {"f_aux_max": 0.05, "q_aux_max": 0.05, "total_charge_max": 122.1636962890625}
 
@@ -106,10 +107,9 @@ def build_contrasts(metrics_dev: dict[str, np.ndarray]) -> list[dict[str, Any]]:
     p75 = float(np.percentile(dp, 75))
     p25 = float(np.percentile(dp, 25))
 
-    # azimuth flux sector: NO frozen binary contrast exists (the corresponding analysis azimuth
-    # work was a Fourier profile). RECONSTRUCTED (not frozen): peak vs trough
-    # sectors of the concept_dev event-azimuth histogram (24 bins, symmetric
-    # half-width). Labeled reconstructed in outputs.
+    # Azimuth flux sector: no fixed binary contrast exists elsewhere (azimuth is otherwise profiled
+    # with a Fourier decomposition). Here the contrast is peak vs trough sectors of the concept_dev
+    # event-azimuth histogram (24 bins). It is labeled "reconstructed" in the outputs.
     az = metrics_dev["azimuth"]
     az = az[np.isfinite(az)]
     edges = np.linspace(0.0, 2.0 * np.pi, 25)
@@ -122,9 +122,8 @@ def build_contrasts(metrics_dev: dict[str, np.ndarray]) -> list[dict[str, Any]]:
     kin = ["n_pulses", "total_charge", "zenith"]
 
     # Every contrast is expressed as mask_from_cuts-compatible {field}_min/_max
-    # cut dicts, so the SAME frozen definition drives (i) dev isolation, (ii)
-    # held-out validation, and (iii) Step-3 causal masks -- no divergent mask
-    # logic across steps.
+    # cut dicts, so the same definition drives (i) discovery-split isolation, (ii)
+    # validation-split checks and (iii) the causal-test class masks.
     raw = [
         {"name": "clean_vs_aux", "reconstructed": False,
          "pos_cuts": clean_cuts, "neg_cuts": auxiliary_dominated_cuts,
@@ -192,13 +191,13 @@ def resolve_percentile_masks(contrast: dict[str, Any], metrics_dev: dict[str, np
 
 
 # ---------------------------------------------------------------------------
-# causal map on causal_test (no concept prespecified)
+# causal map on causal_test (no concept specified in advance)
 # ---------------------------------------------------------------------------
 
 def rank_top_targets(z_causal: np.ndarray, n_top: int, criterion_latent: int | None) -> tuple[list[int], np.ndarray, np.ndarray]:
     """Deterministic top-n_top latents by mean NONZERO activation mass on
     causal_test, plus the identity-criterion latent if enabled. Every array shard
-    recomputes this identically (seed-prespecified causal_test collection), so the
+    recomputes this identically (seeded causal_test collection), so the
     sharded and single-GPU runs partition the SAME target list."""
     mean_nonzero = np.zeros(z_causal.shape[1], dtype=np.float64)
     for j in range(z_causal.shape[1]):
@@ -215,9 +214,9 @@ def rank_top_targets(z_causal: np.ndarray, n_top: int, criterion_latent: int | N
 
 def ablate_targets(backbone, head, sae, layer, mu, sigma, causal, z_causal, targets: list[int],
                    density_excluded, n_controls, mean_nonzero, firing, device, batch_size, out_csv) -> list[dict[str, Any]]:
-    """Ablate each target latent + its 20 density-excluded firing-rate-matched
-    controls (the EXACT validated ablate_latent path; identical numerics whether
-    run whole or sharded). Writes this shard's rows to out_csv."""
+    """Remove each target latent and its density-excluded, firing-rate-matched controls
+    (via ablate_latent; identical numerics whether run whole or sharded). Writes this
+    shard's rows to out_csv."""
     fid_x, fid_l = causal["fid_x"], causal["fid_l"]
     fid_truths, fid_base = causal["fid_truths"], causal["fid_base"]
     clean_mask = mask_from_cuts(causal["metrics"], {"f_aux_max": 0.05, "q_aux_max": 0.05})
@@ -246,13 +245,12 @@ def ablate_targets(backbone, head, sae, layer, mu, sigma, causal, z_causal, targ
 
 
 def identity_criterion(rows: list[dict[str, Any]], criterion: dict[str, Any]) -> None:
-    """Config-driven Step-1 identity hard criterion (runs in whichever shard owns
-    the criterion latent): reproduce its reference clean-subset numbers, else abort
-    the task so the afterok aggregation never runs. Disabled (enabled: false) for
-    a relaunch on a non-reference checkpoint that has no per-checkpoint number."""
+    """Config-driven identity check (runs in whichever shard owns the criterion latent):
+    reproduce its reference clean-subset numbers, else abort before aggregation.
+    Disabled (enabled: false) for a non-reference checkpoint that has no reference number."""
     if not criterion.get("enabled", True):
-        print(f"[sanity 1] Step-1 identity criterion DISABLED (relaunch on a non-reference functionally_trained checkpoint; "
-              f"the hook/patch path is the same validated code, only the dictionary differs).")
+        print(f"[sanity] identity criterion DISABLED (non-reference functionally trained checkpoint; "
+              f"the write path is the same code, only the dictionary differs).")
         return
     lat = int(criterion["latent"])
     r = next((x for x in rows if int(x["latent"]) == lat), None)
@@ -262,20 +260,20 @@ def identity_criterion(rows: list[dict[str, Any]], criterion: dict[str, Any]) ->
     exp_dc, exp_z = float(criterion["expected_delta_clean"]), float(criterion["expected_z"])
     if abs(dc - exp_dc) > float(criterion["tol_deg"]) or abs(zc - exp_z) > float(criterion["tol_z"]):
         raise SystemExit(
-            f"Step-1 identity criterion FAILED: latent {lat} delta_clean={dc:.4f} (exp {exp_dc}), "
-            f"z_clean={zc:.2f} (exp {exp_z}). Hook/patch path differs -- stop before .")
-    print(f"[sanity 1] Step-1 identity criterion OK (latent {lat}: delta_clean={dc:.3f}, z_clean={zc:.1f}).")
+            f"Identity criterion FAILED: latent {lat} delta_clean={dc:.4f} (exp {exp_dc}), "
+            f"z_clean={zc:.2f} (exp {exp_z}). Write path differs -- stopping before aggregation.")
+    print(f"[sanity] identity criterion OK (latent {lat}: delta_clean={dc:.3f}, z_clean={zc:.1f}).")
 
 
 def aggregation_causal_set(shard_dir: Path) -> tuple[list[int], list[dict[str, Any]]]:
-    """Read all training shard CSVs -> consolidated rows + causal set
+    """Read all removal-shard CSVs -> consolidated rows + causal set
     (delta_all >= 0.05 AND z_all >= 2)."""
     import csv as _csv
     rows: list[dict[str, Any]] = []
     seen: set[int] = set()
     shards = sorted(shard_dir.glob("training_shard_*.csv"))
     if not shards:
-        raise SystemExit(f"No training shard CSVs under {shard_dir} -- did the array complete?")
+        raise SystemExit(f"No training shard CSVs under {shard_dir} -- did all shards complete?")
     for p in shards:
         with p.open(newline="") as f:
             for r in _csv.DictReader(f):
@@ -295,7 +293,7 @@ def aggregation_causal_set(shard_dir: Path) -> tuple[list[int], list[dict[str, A
 
 
 # ---------------------------------------------------------------------------
-# per-contrast isolation over the causal set + held-out validation
+# per-contrast isolation over the causal set + validation-split checks
 # ---------------------------------------------------------------------------
 
 def isolate_causal_set(z: np.ndarray, metrics: dict[str, np.ndarray], pos: np.ndarray, neg: np.ndarray,
@@ -366,7 +364,7 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
                 best_axis[latent] = (axis, sc)
     write_csv(out_dir / "profiles" / "causal_set_profiles.csv", profile_rows)
 
-    # --- isolation contrasts (causal set) + held-out validation ---
+    # --- isolation contrasts (causal set) + validation-split checks ---
     contrasts = build_contrasts(metrics_dev)
     bins = int(cfg.get("controls", {}).get("quantile_bins", 8))
     min_per = int(cfg.get("controls", {}).get("min_per_class_per_bin", 5))
@@ -376,12 +374,12 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
 
     summary: dict[int, dict[str, Any]] = {l: {"latent": l, "best_axis": best_axis[l][0],
                                               "best_axis_score": best_axis[l][1]} for l in causal_set}
-    survivors: list[dict[str, Any]] = []   # (latent, contrast) pairs passing held-out validation
+    survivors: list[dict[str, Any]] = []   # (latent, contrast) pairs passing the validation-split check
     near_miss_rows: list[dict[str, Any]] = []
     for contrast in contrasts:
         if contrast.get("percentile_axis"):
             resolve_percentile_masks(contrast, metrics_dev)
-        # leakage assert
+        # leakage guard: matching schemes must not contain the contrast variable
         for scheme, fields in contrast["schemes"].items():
             for f in contrast["forbidden"]:
                 assert f not in fields, f"contrast {contrast['name']} scheme {scheme} leaks {f}"
@@ -396,7 +394,7 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
             if r["near_miss"]:
                 near_miss_rows.append({"latent": r["latent"], "contrast": contrast["name"], "dev_auroc": r["auroc"],
                                        "min_control_auroc": r["min_control_auroc"]})
-        # held-out validation for candidates
+        # validation-split check for candidates
         for r in [x for x in rows if x["candidate"]]:
             latent = r["latent"]
             vdir = out_dir / "validation" / f"{contrast['name']}_latent_{latent}"
@@ -410,9 +408,8 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
                     "top_event_inspection": {"top_k": [50]}, "bootstrap": {"enabled": False},
                     "causal_ablation": {"enabled": False}, "thresholds": {"min_survival_auroc": min_ctrl},
                     "plots": {"enabled": False}, "paths": cfg["paths"]}
-            # Every contrast is mask_from_cuts-expressible (cuts.py extended), so
-            # held-out validation goes through the standard driver uniformly; its
-            # class masks match the Step-3 causal masks exactly.
+            # Every contrast is mask_from_cuts-expressible, so validation goes through the
+            # standard driver uniformly; its class masks match the causal-test masks exactly.
             res = validate_feature_arrays(z_test, metrics_test, vcfg, vdir, model_components=None)
             test_auroc = float(res["association"]["auroc"])
             passed = bool(test_auroc >= test_bar)
@@ -425,7 +422,7 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
 
     write_csv(out_dir / "near_misses_dev_auroc_0p65_0p75.csv", near_miss_rows)
 
-    # --- causal AND concept-selective (causal_test) ---
+    # --- causal and concept-selective (causal_test) ---
     fid = splits["causal_test"]
     fid_aux = fid["metrics"]
     intervention_rows: list[dict[str, Any]] = []
@@ -446,15 +443,15 @@ def event_selection3_and_decision(cfg, ctx, causal_set, splits, z_causal, densit
     passed_pairs = [r for r in intervention_rows if r["concept_causal"]]
     decision = "D1" if passed_pairs else "D2"
     reason = ("At least one (latent, concept) pair passes the concept-selectivity test -- a causal, nameable feature exists in the "
-              "functional dictionary; recommend targeted expansion." if passed_pairs else
+              "functionally trained dictionary." if passed_pairs else
               "Causal set is real but no (latent, concept) pair survives the concept-selectivity test against the complete program "
-              "vocabulary -- the functional dictionary's causal mass is unnameable; the functionally_trained path closes.")
+              "vocabulary -- the functionally trained dictionary's causal mass is unnameable.")
     write_json(out_dir / "decision.json", {
         "decision": decision, "reason": reason,
         "causal_set": causal_set, "n_causal_set": len(causal_set),
         "n_validated_pairs": len(survivors), "validated_pairs": [(s["latent"], s["contrast"]) for s in survivors],
         "intervention_passing_pairs": [(r["latent"], r["contrast"]) for r in passed_pairs],
-        "dust_layer_excluded": "dust-layer criterion stopped at the data level (dust_visible=false in both collections, ice_depth.md); no dictionary can be tested against it.",
+        "dust_layer_excluded": "dust-layer criterion cannot be tested at the data level (dust_visible=false in both collections); no dictionary can be tested against it.",
         "azimuth_sector_note": "azimuth_sector uses a RECONSTRUCTED (not frozen) peak-vs-trough event-density sector split.",
     })
     write_csv(out_dir / "summary_matrix.csv", list(summary.values()))
@@ -484,7 +481,7 @@ def main() -> None:
     ap.add_argument("--output-dir", type=Path, default=None)
     ap.add_argument("--device", default=None)
     ap.add_argument("--mode", choices=["full", "training", "aggregation"], default="full",
-                    help="full = single-GPU; training = ablate one shard of targets (array); aggregation = combine shards + .")
+                    help="full = single process; training = remove one shard of target latents (array); aggregation = combine shards, then isolation and selectivity.")
     ap.add_argument("--n-shards", type=int, default=1)
     ap.add_argument("--shard-index", type=int, default=0)
     args = ap.parse_args()
@@ -506,7 +503,7 @@ def main() -> None:
     criterion_latent = int(criterion["latent"]) if criterion.get("enabled", True) else None
     shard_dir = out_dir / "training_shards"
 
-    # --- (shared prep is deterministic across shards) ---
+    # --- shared preparation (deterministic across shards) ---
     if args.mode in ("full", "training"):
         causal = _collect(cfg, ctx, "causal_test")
         z_causal = causal["z8"]
@@ -522,19 +519,19 @@ def main() -> None:
             print(json.dumps({"mode": "training", "shard": args.shard_index, "n_targets": len(targets),
                               "in_set": [int(r["latent"]) for r in rows if r["in_causal_set"]]}, indent=2))
             return
-        # full: ablate everything into a single shard file, then continue
+        # full: process all targets into a single shard file, then continue
         rows = ablate_targets(ctx["backbone"], ctx["head"], ctx["sae"], ctx["layer"], ctx["mu"], ctx["sigma"],
                               causal, z_causal, top, density_excluded, n_controls, mean_nonzero, firing,
                               device, ctx["batch_size"], shard_dir / "training_shard_0.csv")
         identity_criterion(rows, criterion)
 
-    # --- Aggrecriterion + isolation and selectivity ---
+    # --- aggregation, isolation and selectivity ---
     causal_set, s1_rows = aggregation_causal_set(shard_dir)
     print(f"=== aggregation: causal set = {causal_set} ({len(causal_set)}) ===")
     if not causal_set:
         write_json(out_dir / "decision.json", {"decision": "D2", "reason": "empty causal set", "causal_set": []})
         write_csv(out_dir / "training_causal_map.csv", s1_rows)
-        raise SystemExit("Empty causal set -- nothing to name. (Unexpected given the probe; check .)")
+        raise SystemExit("Empty causal set -- nothing to name. (Unexpected; check the removal shards.)")
 
     splits = {"concept_dev": _collect(cfg, ctx, "concept_dev"),
               "concept_test": _collect(cfg, ctx, "concept_test"),

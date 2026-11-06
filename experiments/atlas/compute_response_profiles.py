@@ -1,9 +1,14 @@
 #!/usr/bin/env python
-"""Auxiliary/charge response-profiling experiment for SAE latents.
+"""Auxiliary-fraction and charge response profiles for SAE latents.
 
-Profiles per-bin activation statistics and computes response-pattern scores
-(clean-threshold, aux-monotonic, intermediate-regime, charge-stable) without
-performing binary concept isolation.
+Bins events by f_aux and by total charge Q_tot, computes per-bin activation
+statistics and response-pattern scores (clean-threshold, aux-monotonic,
+intermediate-regime, charge-stable), and writes plots and a summary. Supports
+the response-profile analysis of the atlas (Sec. 3.1, Appendix B.4); no binary
+concept association is performed.
+Inputs: config YAML, checkpoint, and cached or freshly collected activations.
+Outputs: per_bin_stats.csv, response_scores.csv, table CSVs, plots,
+summary.md, and metadata.json.
 """
 
 from __future__ import annotations
@@ -145,7 +150,7 @@ def _write_latent_profile(
             )
         lines.append("")
 
-    # Qualitative interpretation for known latents
+    # Qualitative interpretation for specific latents of the reference dictionary
     if latent_id == 508:
         cts = score_row["clean_threshold_score"]
         ams = score_row["aux_monotonic_score"]
@@ -232,8 +237,8 @@ def _write_summary(
     by_cms  = topk("aux_monotonic_score", reverse=False)  # most negative = clean-monotonic
     by_ips  = topk("intermediate_peak_score")
     by_css  = topk("charge_stability_score")
-    by_chmi = topk("charge_monotonic_score")               # charge/energy-increasing
-    by_chmd = topk("charge_monotonic_score", reverse=False) # charge/energy-decreasing
+    by_chmi = topk("charge_monotonic_score")               # charge-increasing
+    by_chmd = topk("charge_monotonic_score", reverse=False) # charge-decreasing
     by_chps = topk("charge_peak_score")                     # intermediate-charge-band
 
     # Pull score for highlighted latents
@@ -316,7 +321,7 @@ def _write_summary(
         f"## Top-{top_k} Intermediate-Charge-Band Features (by charge_peak_score)",
         "",
         "Activation peaks at an intermediate charge level rather than at the extremes — "
-        "candidate energy-band-specific features.",
+        "candidate charge-band-specific features.",
         "",
         *table_rows(by_chps, "charge_peak_score"),
         "",
@@ -360,11 +365,11 @@ def _write_summary(
         f"top-{top_k} clean-threshold latents.",
         "",
         f"5b. **Charge/energy response axis?** {n_ch_inc} latents are charge-increasing "
-        f"(charge_monotonic ≥ +0.85, fire more at high energy), {n_ch_dec} are "
+        f"(charge_monotonic ≥ +0.85, fire more at high charge), {n_ch_dec} are "
         "charge-decreasing (≤ −0.85). Charge bins are log-width over ~2.5 decades. "
         "See the charge-increasing/decreasing/intermediate tables above.",
         "",
-        "6. **Candidates for future validation?** "
+        "6. **Candidates for matched-control validation?** "
         "Top clean-threshold features with high charge_stability_score are the strongest candidates. "
         "Auxiliary-monotonic features may represent auxiliary-processing circuits. "
         "See tables above and tables/ subdirectory.",
@@ -373,7 +378,7 @@ def _write_summary(
         "",
         "- These are *response-profiled* labels, not validated features.",
         "- Do not call any feature validated from profiling alone.",
-        "- Use this as a map of the SAE concept landscape for targeted follow-up.",
+        "- Use this as a map of the SAE latent landscape for targeted follow-up.",
     ]
     out_path.write_text("\n".join(lines) + "\n")
 

@@ -1,10 +1,10 @@
 device: auto
 experiment_name: removal_writing_973_scaling
 
-# Dose response: graded scaling of latent 973 (z[973] <- s * z[973]) on clean_bright and
-# clean_dim causal_test events separately. s=0 is a pure zeroing anchor and
-# must reproduce the latent-973 zeroing numbers (15.00 deg bright /
-# 10.85 deg dim) to within 0.1 deg -- checked in code; the run stops on mismatch. s=1 is the identity no-op.
+# Dose response (z -> s z) of the brightness-associated support latent z_bs (973) on bright-clean
+# and dim-clean causal_test events, evaluated separately. s=0 is the removal anchor and must
+# reproduce the z_bs removal shifts (15.00 deg bright-clean / 10.85 deg dim-clean) to within
+# 0.1 deg; the run stops on mismatch. s=1 is the identity no-op.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}

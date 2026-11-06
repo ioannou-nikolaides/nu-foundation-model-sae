@@ -1,4 +1,4 @@
-"""Smoke tests for the PCA baseline core (no backbone / no cluster data)."""
+"""Smoke tests for the PCA baseline core (no backbone / no event data)."""
 
 from __future__ import annotations
 

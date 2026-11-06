@@ -1,4 +1,4 @@
-"""Canonical paper-grade event splits over the IceCube dataset.
+"""Event splits over the IceCube dataset.
 
 SAE training and concept evaluation must use *disjoint* events. The memmapped
 ``IceCubeDataset`` confines every drawn event to ``[start, end)`` (its
@@ -18,7 +18,7 @@ Splits (over the 1,000,000-event ``finetuning_1M_601_605`` dataset):
     sae_reconstruction_val  [750_000,  850_000)   100k  -> recon/sparsity/fidelity monitoring
     concept_dev             [850_000,  920_000)    70k  -> discover/rank candidate latents
     concept_test            [920_000,  980_000)    60k  -> final reported AUROC/enrichment
-    causal_test             [980_000, 1_000_000)   20k  -> causal ablation / intervention
+    causal_test             [980_000, 1_000_000)   20k  -> causal removal / intervention
 """
 
 from __future__ import annotations

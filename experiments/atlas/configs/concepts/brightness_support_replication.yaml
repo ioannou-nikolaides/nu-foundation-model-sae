@@ -26,12 +26,12 @@ seeds:
   - display_seed: 2
     checkpoint_seed: 0
     checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed2.pt
-    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_2.csv
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_2/response_scores.csv
   - display_seed: 3
     checkpoint_seed: 2
     checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed3.pt
-    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_3.csv
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_3/response_scores.csv
   - display_seed: 4
     checkpoint_seed: 3
     checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed4.pt
-    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_4.csv
+    response_scores: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/response_profiles/dictionary_seed_4/response_scores.csv

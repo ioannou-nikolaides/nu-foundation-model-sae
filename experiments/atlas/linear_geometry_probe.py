@@ -1,20 +1,19 @@
 #!/usr/bin/env python
-"""Linear-probe ceiling for detector geometry: is geometry even in the representation?
+"""Linear-probe baseline for detector geometry (Appendix B.4).
 
 Trains ridge probes to predict charge-weighted event geometry (r_c, z_c, azimuth,
 DeepCore fraction) from:
   - the raw CLS activations at several layers (L3/L4/L7/L8), and
-  - the L8 SAE latent activations.
+  - the layer-8 SAE latent activations.
 
-Comparing the two at L8 answers the question every geometry null left open: if the
-CLS probe decodes geometry but the SAE-latent probe does not, the SAE dictionary is
-*missing* a geometry subspace that exists in the residual stream; if the CLS probe
-also fails, geometry simply is not in the CLS token (the head discarded detector
-position), which explains every null at once. The layer sweep locates where geometry
-lives. Charge/multiplicity targets are included as a reference ceiling — they should
-be highly decodable, quantifying the gap to geometry.
+Comparing the two at layer 8 separates two cases: if the CLS probe decodes geometry but the
+SAE-latent probe does not, the dictionary misses a geometry subspace that exists in the
+residual stream; if the CLS probe also fails, geometry is not present in the CLS token. The
+layer sweep locates where geometry is represented. Charge and multiplicity targets are
+included as a reference baseline; they should be highly decodable.
 
 Probes are fit on `concept_dev` and scored (R^2) on held-out `concept_test`.
+Outputs: probe_r2.csv, summary.md, metadata.json.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ def build_targets(metrics: Dict[str, np.ndarray]) -> Tuple[np.ndarray, List[str]
         "cos_phi_c": np.cos(metrics["phi_c"]),
         "sin_phi_c": np.sin(metrics["phi_c"]),
         "deepcore_charge_fraction": metrics["deepcore_charge_fraction"],
-        "log_total_charge": np.log1p(metrics["total_charge"]),   # reference (energy)
+        "log_total_charge": np.log1p(metrics["total_charge"]),   # reference (brightness)
         "n_pulses": metrics["n_pulses"].astype(np.float32),       # reference (multiplicity)
     }
     names = list(cols)
@@ -184,7 +183,7 @@ def _write_summary(out_path: Path, rows: List[dict], layers: List[int], sae_laye
     header = "| target | " + " | ".join(f"CLS L{l}" for l in layers) + f" | SAE L{sae_layer} |"
     sep = "|---|" + "".join("---:|" for _ in layers) + "---:|"
     lines = [
-        "# Geometry Linear-Probe Ceiling",
+        "# Geometry Linear-Probe Baseline",
         "",
         f"Ridge probes fit on `{train_split}` (n={n_tr}), R^2 on held-out `{test_split}` (n={n_te}).",
         "CLS probes use raw layer activations (dim 256); the SAE probe uses the L"
@@ -199,19 +198,19 @@ def _write_summary(out_path: Path, rows: List[dict], layers: List[int], sae_laye
         lines.append(f"| {name} | {cells} | {r2(f'sae_L{sae_layer}', name):.3f} |")
     lines += [
         "",
-        "Reference targets (log_total_charge, n_pulses) set the decodability ceiling — they "
-        "are the confounds and should score high. Geometry targets far below that gap means "
-        "geometry is weakly represented relative to energy/multiplicity.",
+        "Reference targets (log_total_charge, n_pulses) set the decodability baseline. "
+        "Geometry targets far below them indicate that geometry is weakly represented "
+        "relative to brightness and multiplicity.",
         "",
         "## Reading",
         "",
         f"- **CLS L{sae_layer} geometry R^2 high, SAE L{sae_layer} R^2 much lower** -> the SAE "
-        "dictionary misses a geometry subspace that exists in the residual stream (an SAE "
-        "limitation, and the reason geometry isolation/causal came up null).",
+        "dictionary misses a geometry subspace that exists in the residual stream (a "
+        "limitation of the dictionary).",
         "- **CLS geometry R^2 also low** -> geometry is not in the CLS token; the head discards "
-        "detector position. This would explain every geometry null at once.",
+        "detector position.",
         "- **CLS geometry R^2 decreasing with depth** -> geometry is present upstream and "
-        "abstracted away by the final layer; an earlier-layer SAE would be where to look.",
+        "abstracted away by the final layer.",
     ]
     out_path.write_text("\n".join(lines) + "\n")
 

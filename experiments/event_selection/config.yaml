@@ -1,11 +1,12 @@
 device: auto
 experiment_name: quality_cut_demo
 
-# Physics-facing demo: angular resolution vs. selection efficiency for
-# SAE-latent, probe-based, and observable-based event selections.
-# MC-ONLY PROOF OF MECHANISM -- an illustration of the analysis pattern, not
-# a measurement. Introduces NO new concept validation and NO causal claims;
-# it re-scores events with read-outs and probes of the error-predictive analysis. SAE: exp=4 final (reference_dictionary), seed 1.
+# Event selection and calibration (Sec. 4.4): angular resolution vs. selection efficiency for
+# SAE-latent, probe-based and observable-based event selections.
+# MC-only proof of mechanism: an illustration of the analysis pattern, not a measurement.
+# Introduces no new concept validation and no causal claims; it re-scores events with the
+# error read-outs and probes of Sec. 4.3.
+# Dictionary: the reference dictionary (expansion 4, k=16, seed 1).
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -13,8 +14,7 @@ paths:
   sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
   cache_root: ${NFM_ARTIFACT_ROOT}/reproduced
   output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/quality_cut_demo
-  # Prespecified PCA model fit on sae_train in the SAE-normalized L8 frame
-  # -- loaded, never refit.
+  # PCA model fit on sae_train in the SAE-normalized layer-8 frame; loaded, never refit.
   pca_model: ${NFM_ARTIFACT_ROOT}/reproduced/atlas/pca_model_layer8.npz
 
 activations:

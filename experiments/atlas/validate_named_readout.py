@@ -1,8 +1,13 @@
 #!/usr/bin/env python
-"""Thin runner for candidate-feature validation.
+"""Matched-control validation of a single named read-out (Appendix B.1).
 
-All experiment-specific choices come from YAML config. The reusable validation
-logic lives under `nu_foundation_model_sae.concept_validation`.
+Collects layer activations and auxiliary metrics on a named split, encodes them with the SAE,
+and validates one candidate latent with `validate_feature_arrays` (association, matched
+controls, bootstrap confidence intervals and, optionally, a causal removal test).
+
+All experiment-specific choices come from the YAML config. The reusable validation logic lives
+under `nu_foundation_model_sae.concept_validation`.
+Outputs: summary.md, CSV tables, validation_results.json and metadata.json in the output directory.
 """
 
 from __future__ import annotations
@@ -115,7 +120,7 @@ def main() -> None:
     )
     z = encode_sae(sae, acts, mu, sigma, device, batch_size)
 
-    # --- optional causal ablation setup ---
+    # --- optional causal removal setup ---
     model_components: dict | None = None
     causal_cfg = cfg.get("causal_ablation", {})
     if causal_cfg.get("enabled", False):
@@ -128,7 +133,7 @@ def main() -> None:
                 c_start, c_end = resolve_split(causal_split)
                 n_fidelity = min(n_fidelity, effective_window_size(c_start, c_end, batch_size))
                 print(f"Causal fidelity from split {causal_split!r} [{c_start},{c_end}) (n={n_fidelity})")
-            print(f"Collecting {n_fidelity} fidelity events for causal ablation...")
+            print(f"Collecting {n_fidelity} fidelity events for the causal removal test...")
             fid_x, fid_l, fid_truths, fid_base = collect_fidelity_set(
                 head_model=head_model,
                 data_dir=data_dir,
@@ -157,7 +162,7 @@ def main() -> None:
             }
             print(f"Fidelity set shape: {fid_x.shape}, aux metrics keys: {list(fid_aux_metrics.keys())}")
         else:
-            print("No directional head found in checkpoint; causal ablation will be skipped.")
+            print("No directional head found in checkpoint; the causal removal test will be skipped.")
 
     result = validate_feature_arrays(
         z=z,

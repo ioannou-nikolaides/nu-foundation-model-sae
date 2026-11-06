@@ -39,8 +39,14 @@ python -m experiments.sae.select_auxk_hyperparameters --config experiments/sae/c
 
 # Section 3 atlas, PC10, probes, depth, and dictionary robustness (1 GPU, 6--12 h)
 python -m experiments.atlas.validate_readouts --config experiments/atlas/configs/concepts/clean_vs_auxiliary_dominated.yaml
-python -m experiments.atlas.compute_response_profiles --config experiments/atlas/configs/features/z_bc.yaml
-python -m experiments.atlas.compare_pca_and_sparse_readouts --config experiments/atlas/configs/features/z_bc.yaml
+python -m experiments.atlas.validate_readouts --config experiments/atlas/configs/concepts/auxiliary_dominated_vs_clean.yaml
+python -m experiments.atlas.compute_response_profiles --config experiments/atlas/configs/profiles/response_profiles.yaml
+for s in 2 3 4; do  # per-seed response profiles, read by the brightness-support replication configs
+  python -m experiments.atlas.compute_response_profiles --config experiments/atlas/configs/profiles/response_profiles.yaml \
+    --sae-checkpoint "$NFM_ARTIFACT_ROOT/sae/layer8_seed$s.pt" \
+    --output-dir "$NFM_ARTIFACT_ROOT/reproduced/atlas/response_profiles/dictionary_seed_$s"
+done
+python -m experiments.atlas.compare_pca_and_sparse_readouts --config experiments/atlas/configs/pca_comparison.yaml
 python -m experiments.atlas.morphology_probes --config experiments/atlas/configs/profiles/morphology_probe.yaml
 python -m experiments.atlas.validate_depth_readout --config experiments/atlas/configs/concepts/depth_layer_2.yaml
 

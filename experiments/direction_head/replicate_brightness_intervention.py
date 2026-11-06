@@ -1,5 +1,16 @@
 #!/usr/bin/env python
-"""Cross-seed causal ablation for within-clean brightness readout latents."""
+"""Across-dictionary-seed removal test for brightness read-out latents (Appendix C.2).
+
+For each requested latent of a given dictionary seed (display seeds 1-4), removes (zeroes)
+the latent on causal_test events and computes the direction-head angular-error shifts Delta+
+(bright-clean events, Q_tot >= bright threshold) and Delta- (dim-clean events,
+Q_tot <= 122.16 p.e.), compared with firing-rate-matched control latents.
+
+Inputs: the replication config (brightness_support_replication.yaml), a display seed and a
+comma-separated latent list. Outputs: summary and control CSVs, metadata.json and a Markdown
+report in --output-dir. For seed 1 the reference values are checked and the run stops on
+mismatch.
+"""
 
 from __future__ import annotations
 
@@ -119,9 +130,9 @@ def criterion_seed1(results: dict[int, dict[str, Any]]) -> dict[str, Any]:
 
 def write_markdown_report(path: Path, rows: list[dict[str, Any]], criterion: dict[str, Any] | None) -> None:
     lines = [
-        "# Brightness Causal Cross-Seed",
+        "# Brightness Removal Across Dictionary Seeds",
         "",
-        f"Report threshold: clean_bright total_charge_min={DEFAULT_BRIGHT_THRESHOLD:.6f}; clean_dim total_charge_max={DIM_THRESHOLD:.13f}.",
+        f"Report threshold: bright-clean total_charge_min={DEFAULT_BRIGHT_THRESHOLD:.6f}; dim-clean total_charge_max={DIM_THRESHOLD:.13f}.",
         "",
         "| latent | delta_pos deg | delta_neg deg | z | control median | verdict |",
         "|---:|---:|---:|---:|---:|---|",
@@ -132,19 +143,19 @@ def write_markdown_report(path: Path, rows: list[dict[str, Any]], criterion: dic
             f"{float(row['z_vs_controls']):+.2f} | {float(row['control_median']):+.4f} | {row['verdict']} |"
         )
     if criterion is not None:
-        lines += ["", f"Seed-1 criterion passed: {bool(criterion.get('passed'))}."]
+        lines += ["", f"Seed-1 reference check passed: {bool(criterion.get('passed'))}."]
     path.write_text("\n".join(lines) + "\n")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--seed", type=int, required=True, help="Display seed from cross_seed_brightness_support.yaml.")
+    ap.add_argument("--seed", type=int, required=True, help="Display seed from brightness_support_replication.yaml.")
     ap.add_argument("--latents", required=True, help="Comma-separated latent ids, e.g. '640,946'.")
     ap.add_argument("--output-dir", type=Path, required=True)
     ap.add_argument(
         "--config",
         type=Path,
-        default=Path("experiments/atlas/configs/concepts/cross_seed_brightness_support.yaml"),
+        default=Path("experiments/atlas/configs/concepts/brightness_support_replication.yaml"),
     )
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--bright-threshold", type=float, default=DEFAULT_BRIGHT_THRESHOLD)
@@ -321,9 +332,9 @@ def main() -> None:
         if not criterion["passed"]:
             message = json.dumps(criterion, indent=2, default=_json_default) + "\n"
             (out_dir / "CRITERION_FAILED.txt").write_text(message)
-            print("Seed-1 criterion FAILED.", flush=True)
-            raise SystemExit(f"Seed 1 reproduction criterion failed; see {out_dir / 'CRITERION_FAILED.txt'}")
-        print("Seed-1 criterion passed.", flush=True)
+            print("Seed-1 reference check FAILED.", flush=True)
+            raise SystemExit(f"Seed-1 reference check failed; see {out_dir / 'CRITERION_FAILED.txt'}")
+        print("Seed-1 reference check passed.", flush=True)
 
     write_csv(out_dir / "brightness_causal_crossseed_summary.csv", summary_rows, SUMMARY_HEADER)
     write_csv(out_dir / "brightness_causal_crossseed_controls.csv", detail_rows)

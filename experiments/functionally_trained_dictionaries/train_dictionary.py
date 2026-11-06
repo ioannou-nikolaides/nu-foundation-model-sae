@@ -1,46 +1,40 @@
 #!/usr/bin/env python
-"""End-to-end (functionally-trained) SAE at L8 CLS.
+"""Functionally trained (end-to-end, e2e) dictionary at the layer-8 CLS site (Appendix C.4).
 
-Every published SAE in this program is trained on ACTIVATION reconstruction
-(MSE at the hook site). This script trains the SAME architecture
-(`TopKSparseAutoencoder`, BatchTopK k=16, hidden=1024, AuxK) with the
-end-to-end + downstream objective (Braun et al. 2024): select features for
-functional relevance -- does removal_writing the reconstruction into the model
-PRESERVE THE FROZEN DIRECTION HEAD'S OUTPUT -- rather than activation
-variance.
+The reference dictionary is trained on activation reconstruction (MSE at the hook site).
+This script trains the same architecture (`TopKSparseAutoencoder`, hidden=1024, AuxK) with
+an end-to-end output objective (Braun et al. 2024): select features for functional
+relevance, i.e. whether writing the reconstruction into the model preserves the frozen
+direction head's output, rather than activation variance.
 
-SETTING NOTE (state in the report verbatim): this objective is label-free
-w.r.t. concepts -- the target is the frozen model's own direction
-prediction; no clean/aux/charge label enters training. It does require a
-defined downstream task (the frozen head).
+The objective is label-free with respect to concepts: the target is the frozen model's own
+direction prediction, and no clean/auxiliary/charge label enters training. It does require
+a defined downstream task (the frozen head).
 
-ARCHITECTURE FACT (verified, not assumed -- see `verify_patch_path_identity`
-and the module-level comment below): the backbone has exactly 8 transformer
-blocks, and `DirectionalHead.forward` calls `pretrained_model(inp)` (which
-runs all 8 blocks and returns the block-7 CLS token) then feeds that
-DIRECTLY into `fc1` -- nothing sits between the L8 hook site and the head.
-Consequently:
-  - beta_ds = 0 by construction (no intermediate layers to match) -- the
-    functionally_trained+downstream loss reduces to pure functionally_trained-on-outputs. This is NOT a
-    tuning choice; L_ds is architecturally undefined here.
-  - training needs NO live backbone/head forward pass. The "clean" and
-    "patched" head outputs are both pure functions of the L8 CLS
-    activation (clean: the cached raw activation; patched: the SAE
-    reconstruction of it), so training runs entirely on the EXISTING
-    activation cache plus the head's fc1/relu/fc2 submodules applied
-    directly -- as cheap as the canonical activation-MSE training loop.
+Architecture (verified by `verify_patch_path_identity`): the backbone has exactly 8
+transformer blocks, and `DirectionalHead.forward` calls `pretrained_model(inp)` (which runs
+all 8 blocks and returns the block-7 CLS token) and feeds that directly into `fc1`; nothing
+sits between the layer-8 hook site and the head. Consequently:
+  - beta_ds = 0 by construction (no intermediate layers to match), so the objective reduces
+    to the output loss alone; the downstream-layer loss is undefined here.
+  - Training needs no live backbone/head forward pass. The clean and patched head outputs
+    are both functions of the layer-8 CLS activation (clean: the cached raw activation;
+    patched: the dictionary reconstruction of it), so training runs on the existing
+    activation cache plus the head's fc1/relu/fc2 submodules applied directly, at the cost
+    of an activation-MSE training loop.
 
-L_out: 1 - cos(angle) between the patched and clean head outputs (both are
-already unit vectors by construction -- `DirectionalHead` L2-normalizes its
-output). Justification for this choice over raw-output MSE: it is exactly
-the angular-error convention (`angular_error_deg`) used for every fidelity/
-causal number elsewhere in this program, bounded, and standard for
-unit-vector regression. Both 1-cos and MSE are logged as eval metrics
-regardless of which drives the gradient.
+L_out: 1 - cos(angle) between the patched and clean head outputs (both are unit vectors,
+since `DirectionalHead` L2-normalizes its output). It matches the angular-error convention
+(`angular_error_deg`) used for every fidelity and causal number, is bounded, and is standard
+for unit-vector regression. Both 1-cos and MSE are logged as eval metrics.
 
-Gradients flow ONLY into the SAE: `head_model`/`backbone` parameters are set
-`requires_grad=False` before training, and a post-step review asserts zero
-populated `.grad` on all of them (sanity check 3).
+Gradients flow only into the dictionary: `head_model`/`backbone` parameters are set
+`requires_grad=False` before training, and a post-step review asserts that none of them
+has a populated `.grad` (sanity check 3).
+
+Inputs: a YAML config (configs/functionally_preserving_dictionary.yaml) and the cached
+sae_train / sae_reconstruction_val activations. Outputs: the dictionary checkpoint,
+training_history.json, sanity_checks.json and metadata.json.
 """
 
 from __future__ import annotations
@@ -73,8 +67,8 @@ def set_seed(seed: int) -> None:
 
 def head_from_cls(head_model: torch.nn.Module, cls_embed: torch.Tensor) -> torch.Tensor:
     """The post-backbone half of `DirectionalHead.forward`, applied directly
-    to a supplied CLS embedding (raw activation, or an SAE reconstruction of
-    one) instead of running the backbone. Architecturally exact -- see
+    to a supplied CLS embedding (raw activation, or a dictionary reconstruction of
+    one) instead of running the backbone. Exact for this architecture; see the
     module docstring and `verify_patch_path_identity`."""
     x = head_model.fc1(cls_embed)
     x = head_model.relu(x)
@@ -89,12 +83,12 @@ def verify_patch_path_identity(backbone: torch.nn.Module, head_model: torch.nn.M
     pass must agree exactly:
       (a) the ordinary full forward, `head_model((x, l))`;
       (b) the training-loop shortcut, `head_from_cls` on the backbone's own
-          CLS output (this is what training actually uses);
-      (c) the standard causal-ablation hook mechanism (clone + overwrite
-          position 0 of block 7's output), with the "SAE" replaced by the
-          identity function, exactly as the task's sanity check specifies.
-    Route (b) matching (a)/(c) is what justifies never running the backbone
-    during functionally_trained training.
+          CLS output (this is what training uses);
+      (c) the standard intervention hook mechanism (clone + overwrite
+          position 0 of block 7's output), with the dictionary replaced by the
+          identity function.
+    Route (b) matching (a) and (c) justifies not running the backbone
+    during training.
     """
     fx, fl, _ft, _fb = collect_fidelity_set(head_model, data_dir, 512, batch_size, device, start=0, end=None)
     xb, lb = fx[:256].to(device), fl[:256].to(device)
@@ -149,11 +143,11 @@ def train_functionally_preserving_dictionary(
     alpha_mse: float = 0.0,
 ) -> dict[str, list[float]]:
     sae.train()
-    # Anchored variant (R7-reconstruction_anchored_variant_a): total = L_out + eff_alpha * L_mse(hook) + auxk.
+    # Reconstruction-anchored variant: total = L_out + eff_alpha * L_mse(hook) + auxk.
     # alpha_mse is expressed in units of the "natural MSE scale": eff_alpha is
-    # prespecified once from the first batch so that eff_alpha * L_mse == alpha_mse * L_out
+    # set once from the first batch so that eff_alpha * L_mse == alpha_mse * L_out
     # at init (alpha_mse=1.0 -> the two terms are equal at init). alpha_mse=0.0
-    # is pure functionally_trained-on-outputs (identical to ).
+    # is the pure output loss.
     eff_alpha: float | None = None if alpha_mse > 0.0 else 0.0
     train_norm = (train_raw - mu) / sigma
     val_norm = (val_raw - mu) / sigma
@@ -213,12 +207,11 @@ def train_functionally_preserving_dictionary(
                 grad_review_done = True
 
             if grad_clip_norm > 0:
-                # The head normalizes away output scale, so the functionally_trained loss does
-                # not bound the SAE's activation magnitude; without clipping the
-                # encoder weights drift upward and destabilize training after a
-                # few epochs (r2_diag -> -13910, dead latents
-                # oscillating 260/92/356). Clipping caps the destabilizing
-                # updates without biasing the solution toward small weights.
+                # The head normalizes away output scale, so the output loss does not
+                # bound the dictionary's activation magnitude; without clipping the
+                # encoder weights can drift upward and destabilize training. Clipping
+                # caps the destabilizing updates without biasing the solution toward
+                # small weights.
                 torch.nn.utils.clip_grad_norm_(sae.parameters(), grad_clip_norm)
 
             optimizer.step()
@@ -311,7 +304,7 @@ def main() -> None:
     backbone = load_polarbert_model(Path(cfg["paths"]["checkpoint"]), cfg, device, cfg.get("checkpoint_kind", "auto"))
     head_model = build_directional_head(backbone, Path(cfg["paths"]["checkpoint"]), cfg, device)
     if head_model is None:
-        raise SystemExit("No directional head found; functionally_trained training requires the fine-tuned directional head.")
+        raise SystemExit("No directional head found; functionally trained training requires the fine-tuned directional head.")
     for p in backbone.parameters():
         p.requires_grad = False
     for p in head_model.parameters():
@@ -357,7 +350,7 @@ def main() -> None:
         encoder_init_decoder=bool(sae_cfg.get("encoder_init_decoder", True)),
     ).to(device)
 
-    print(f"Training functionally_trained SAE: hidden={hidden_dim} k={sae_cfg['k']} epochs={train_cfg['epochs']} batch_size={train_cfg['sae_batch_size']} lr={train_cfg['lr']}")
+    print(f"Training functionally trained dictionary: hidden={hidden_dim} k={sae_cfg['k']} epochs={train_cfg['epochs']} batch_size={train_cfg['sae_batch_size']} lr={train_cfg['lr']}")
     history = train_functionally_preserving_dictionary(
         sae=sae, head_model=head_model, train_raw=train_raw, train_pred_clean=train_pred_clean,
         val_raw=val_raw, val_pred_clean=val_pred_clean, mu=mu, sigma=sigma,
@@ -382,7 +375,7 @@ def main() -> None:
             "objective": "functionally_trained_output_fidelity_1mcos", "beta_ds": 0.0,
         },
     }, ckpt_path)
-    print(f"Saved functionally_trained SAE checkpoint: {ckpt_path}")
+    print(f"Saved functionally trained dictionary checkpoint: {ckpt_path}")
 
     (out_dir / "training_history.json").write_text(json.dumps(history, indent=2))
     (out_dir / "sanity_checks.json").write_text(json.dumps({"identity_check": identity_check}, indent=2))

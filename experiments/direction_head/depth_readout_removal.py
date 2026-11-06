@@ -1,19 +1,18 @@
 #!/usr/bin/env python
-"""Region-specific causal removal for detector-geometry candidate latents.
+"""Region-specific removal of detector-depth / geometry read-out latents (Appendix B.4).
 
-Causal question: does removing an inner/outer geometry latent selectively disrupt
-direction reconstruction for events in the *corresponding* detector region?
+Question: does removing an inner/outer geometry latent selectively disrupt the direction
+head's reconstruction for events in the corresponding detector region?
 
-For each target latent we zero it (SAE forward hook at the chosen layer) on a
-held-out fidelity set, measure the per-event change in angular error and the
-prediction shift, and aggregation over geometry regions (outer = top r_c percentile,
-inner = bottom r_c percentile, all). We compare the target's regional effect to a
-matched-firing-rate control set. A latent is *region-selective* when ablating it
-hurts its own region more than the other region AND more than matched controls.
+For each target latent, the latent is zeroed (SAE forward hook at the chosen layer) on a
+held-out fidelity set; the per-event change in angular error and the prediction shift are
+aggregated over geometry regions (outer = top r_c percentile, inner = bottom r_c percentile,
+all). The target's regional effect is compared with a matched-firing-rate control set. A
+latent is region-selective when its removal hurts its own region more than the other region
+and more than matched controls.
 
-Reuses the clean/readout causal primitives (collect_fidelity_set,
-build_directional_head, ablate_latent, select_control_latents); only the region
-masks (geometry percentiles) and the regional aggregation/verdict are new.
+Inputs: a YAML config with the concept contrast, target latents, dictionary and checkpoint
+paths, and the sensor geometry. Outputs: causal_ablation.csv, summary.md and metadata.json.
 """
 
 from __future__ import annotations
@@ -46,7 +45,7 @@ from experiments.atlas.validate_readouts import (
 @torch.no_grad()
 def collect_fidelity_metrics(fid_x: torch.Tensor, fid_l: torch.Tensor,
                              geo: DetectorGeometry, batch_size: int = 512) -> Dict[str, np.ndarray]:
-    """Auxiliary + geometry metrics for a fidelity-set tensor, batch-by-batch."""
+    """Auxiliary and geometry metrics for a fidelity-set tensor, batch-by-batch."""
     parts: Dict[str, List[np.ndarray]] = {}
     for start in range(0, fid_x.shape[0], batch_size):
         xb = fid_x[start:start + batch_size].cpu().numpy()
@@ -119,7 +118,7 @@ def main() -> None:
     parser.add_argument("--causal-split", default=None)
     parser.add_argument("--layer", type=int, default=None,
                         help="Residual-stack layer (overrides config; pair with the "
-                             "matching per-layer SAE checkpoint).")
+                             "matching per-layer dictionary checkpoint).")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -156,7 +155,7 @@ def main() -> None:
     )
     head_model = build_directional_head(backbone, Path(cfg["paths"]["checkpoint"]), cfg, device)
     if head_model is None:
-        raise SystemExit("No directional head found in checkpoint; cannot run causal ablation.")
+        raise SystemExit("No directional head found in checkpoint; cannot run the causal removal.")
 
     causal_split = causal_cfg.get("split", "causal_test")
     c_start, c_end = resolve_split(causal_split)
@@ -187,7 +186,7 @@ def main() -> None:
                              fid_x, fid_l, fid_base, fid_truths, lid, replacement, device, batch_size)
 
     for target in targets:
-        print(f"\nAblating target latent {target}...")
+        print(f"\nRemoving target latent {target}...")
         d_t, s_t = _abl(target)
         all_rows.extend(aggregation(d_t, s_t, masks, target, "target"))
 
@@ -202,13 +201,12 @@ def main() -> None:
 
         target_pos = float(np.mean(d_t[masks[pos_name]])) if masks[pos_name].sum() else float("nan")
         target_neg = float(np.mean(d_t[masks[neg_name]])) if masks[neg_name].sum() else float("nan")
-        # Verdict against the control DISTRIBUTION, not just its mean. The "outer >
+        # Verdict against the control distribution, not just its mean. The "outer >
         # inner" half is near-automatic (inner Δerr drifts slightly negative for every
         # latent), so it is necessary but not sufficient. The decisive test is whether
         # the target's outer effect (a) clears a magnitude floor that is meaningful
         # against the ~58° backbone error and (b) sits beyond `z_threshold` sigma of the
-        # matched-control outer distribution. Defaults are deliberately strict — these
-        # effects are hundredths of a degree, i.e. causally negligible.
+        # matched-control outer distribution.
         cpos = np.asarray(ctrl_region_deltas[pos_name], dtype=np.float64)
         cpos = cpos[np.isfinite(cpos)]
         ctrl_pos_mean = float(cpos.mean()) if cpos.size else float("nan")
@@ -228,7 +226,7 @@ def main() -> None:
             f"latent={target} target_delta_{pos_name}={target_pos:.4f}, "
             f"target_delta_{neg_name}={target_neg:.4f}, "
             f"ctrl_{pos_name}={ctrl_pos_mean:.4f}±{ctrl_pos_std:.4f}, z={z_pos:.2f}. "
-            + (f"Ablation selectively disrupts {pos_name} events (>= {mag_floor:g}° and "
+            + (f"Removal selectively disrupts {pos_name} events (>= {mag_floor:g}° and "
                f">= {z_threshold:g}σ over controls)."
                if selective else
                f"No region-selective disruption: effect is below the {mag_floor:g}° floor "
@@ -263,8 +261,8 @@ def _write_summary(out_path: Path, summary_rows: List[Dict[str, Any]], cfg: Dict
     lines = [
         f"# {concept_name}",
         "",
-        "Region-specific SAE ablation on the held-out causal split. A latent is "
-        f"region-selective if ablating it raises angular error for **{pos_name}** events "
+        "Region-specific SAE latent removal on the held-out causal split. A latent is "
+        f"region-selective if removing it raises angular error for **{pos_name}** events "
         f"more than for **{neg_name}** events AND more than matched-firing-rate controls.",
         "",
         f"Regions: {pos_name}={int(masks[pos_name].sum())}, {neg_name}={int(masks[neg_name].sum())}, "
@@ -293,14 +291,12 @@ def _write_summary(out_path: Path, summary_rows: List[Dict[str, Any]], cfg: Dict
         "",
         "## Interpretation",
         "",
-        "- A `passed` latent is a **candidate causal geometry feature**: the direction head's "
+        "- A `passed` latent is a **candidate depth/geometry read-out with a causal effect**: the direction head's "
         f"reconstruction of {pos_name}-region events depends on it more than on matched controls.",
         "- `Δerr` is the mean change in angular error (degrees) from zeroing the latent; positive "
-        "means ablation hurts reconstruction. `mean_prediction_shift` per region is in the CSV.",
-        "- Still not 'validated' on its own — cross-check against the isolation confound flags "
-        "(a latent confounded with total_charge/f_aux may be acting via energy, not geometry).",
-        "- not_requested: decompose the prediction shift into zenith vs azimuth components (requires "
-        "returning raw predictions from the ablation hook, not just angular errors).",
+        "means removal hurts reconstruction. `mean_prediction_shift` per region is in the CSV.",
+        "- Not validated on its own: cross-check against the matched-control validation "
+        "(a latent confounded with total charge or f_aux may act through brightness, not geometry).",
     ]
     out_path.write_text("\n".join(lines) + "\n")
 

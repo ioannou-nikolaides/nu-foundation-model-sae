@@ -1,10 +1,10 @@
 device: auto
 experiment_name: functionally_trained_causal_map
 
-# Characterize the causal latents of the existing output-preserving dictionary
-# against the full concept vocabulary. No retraining. See
-# the paper for the off-manifold caveats.
-# Output-preserving latent indices are DICTIONARY-LOCAL (never map to activation-SAE names).
+# Characterize the causal latents of an existing functionally trained dictionary against the
+# full concept vocabulary (Appendix C.4). No retraining. See the paper for the off-manifold
+# caveats. Latent indices of a functionally trained dictionary are dictionary-local and do not
+# correspond to the names of reference-dictionary latents.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -38,6 +38,6 @@ controls:
   min_per_class_per_bin: 5
 
 isolation:
-  min_raw_auroc: 0.75      # Step-2 candidate bar (dev)
+  min_raw_auroc: 0.75      # candidate bar on the discovery split (concept_dev)
   min_control_auroc: 0.65  # survive all evaluable matched-control schemes
-  min_test_auroc: 0.70     # held-out confirmation on concept_test
+  min_test_auroc: 0.70     # held-out validation on concept_test

@@ -1,11 +1,12 @@
 #!/usr/bin/env python
-"""Sparse-combination localization of morphology in SAE latents.
+"""Sparse-combination localization of morphology in SAE latents (Appendix B.4).
 
 For each requested layer, collect CLS residual states and SAE codes on
 ``concept_dev`` and ``concept_test``. Fit dense ridge baselines from raw CLS and
 all SAE latents, then fit sparse SAE-latent probes by selecting latents with a
 LassoLars path on ``concept_dev`` only and refitting ordinary ridge on the
 selected top-k latents. Held-out scores are always R2 on ``concept_test``.
+Outputs: per-layer probe score tables and a summary in the output directory.
 """
 
 from __future__ import annotations

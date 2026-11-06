@@ -36,8 +36,8 @@ family_definitions:
   charge_tracking_chms_min: 0.85
   explicit_excluded_latents: [973]
   profile_firing_variable: f_aux
-  # No second control-surviving auxiliary latent is known for exp=4. Add one
-  # here if it can be established without using causal_test.
+  # No second auxiliary latent surviving the matched controls is known for the reference
+  # dictionary (expansion 4). Add one here only if it is established without using causal_test.
   aux_pair_extra_latents: []
 
 causal_ablation:
@@ -56,9 +56,9 @@ thresholds:
 
 sanity_checks:
   enabled: true
-  # Single-latent causal numbers use the first 8192
-  # causal_test events, drawn after the feature-validation runner has iterated
-  # concept_test (see rng_replay). The family ablations above still exhaust causal_test.
+  # Single-latent reference numbers use the first 8192 causal_test events, drawn after the
+  # validation runner has iterated concept_test (see rng_replay). The family-level removals
+  # above still exhaust causal_test.
   n_events: 8192
   rng_replay:
     advance_split: concept_test
@@ -67,7 +67,7 @@ sanity_checks:
   full_dictionary_tolerance_deg: 5.0
   full_dictionary: true
   custom_subsets:
-    auxiliary_dominated_f90_auxiliary_charge_fraction_80:
+    auxiliary_dominated:
       cuts:
         f_aux_min: 0.90
         q_aux_min: 0.80
@@ -76,5 +76,5 @@ sanity_checks:
       subset: clean_events
       expected_delta_deg: 0.057
     - latent: 195
-      subset: auxiliary_dominated_f90_auxiliary_charge_fraction_80
+      subset: auxiliary_dominated
       expected_delta_deg: 0.156

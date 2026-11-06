@@ -1,23 +1,20 @@
 #!/usr/bin/env python
-"""functionally trained SAE robustness sweep + anchored-loss variant.
+"""Training-regime robustness sweep and reconstruction-anchored variant of the functionally trained dictionary.
 
-Answers two exposed flanks of the one-shot functionally_trained SAE: (i) it is worse on its own
-objective than the activation SAE and off-manifold -- a referee could blame a
-badly-conditioned run; (ii) its training deviations were forced fixes, not
-swept choices. This small PRE-REGISTERED sweep varies the TRAINING REGIME
-(LR, k, expansion) and adds an ANCHORED variant (L = L_out + alpha*L_mse) to
-trace concept isolability vs. the reconstruction share of the objective. The
-concept-facing architecture (exp=4, k=16) is inherited from the canonical
-activation SAE BY DESIGN, so the objective is the only thing that differs
-between the two dictionaries (objective-isolation argument).
+Supports Appendix C.4 (Table 15). The functionally trained (end-to-end, e2e) dictionary is worse than
+the activation-trained SAE on reconstruction and sits off the activation manifold, so a reader could
+attribute the result to a badly conditioned run. This sweep varies the training regime (learning
+rate, k, expansion) and adds anchored variants (L = L_out + alpha * L_mse) to trace concept
+isolability against the reconstruction share of the objective. The concept-facing architecture
+(expansion 4, k=16) is inherited from the reference dictionary so that the objective is the only
+difference between the two dictionaries.
 
-Robustness study only: training on sae_train, all selection/characterization on
-sae_reconstruction_val, concept-stability readout on concept_dev. concept_test /
-causal_test are NOT used (no held-out or causal claims here). functionally_trained latent indices
-are dictionary-local.
+Splits: training on sae_train, selection and characterization on sae_reconstruction_val,
+concept-stability read-out on concept_dev. concept_test and causal_test are not used (no held-out or
+causal claims here). Latent indices are local to each dictionary.
 
-Modes: --run-id N (train+characterize+readout one grid point; array) and
---mode aggregation (combine run rows -> sweep_summary.csv).
+Modes: --run-id N (train, characterize and read out one grid point; array-friendly) and
+--mode aggregation (combine run rows into sweep_summary.csv and sweep_checks.json).
 """
 
 from __future__ import annotations
@@ -43,19 +40,19 @@ from nu_foundation_model_sae.fidelity import angular_error_deg, build_directiona
 from nu_foundation_model_sae.io import load_config, load_polarbert_model
 from nu_foundation_model_sae.sae import TopKSparseAutoencoder
 
-# Reference numbers for the R2 seed-check.
+# Reference numbers for the seed check of the R2 run (reference functionally trained dictionary).
 REF_FIDELITY_DEG = 1.276
 REF_CLEAN_MONO = 110
 REF_AUX_MONO = 105
 
 
 def resolve_runs(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Pre-registered grid (functionally_preserving_variant-reconstruction_anchored_variant_a). base_lr is the  value.
-    capacity_confounded flags the k/exp runs (concept readout reported but not
-    used for the regime-robust statement)."""
+    """Run grid R1-R9 (Table 15 labels). base_lr is the configured training learning rate.
+    capacity_confounded flags the k/expansion runs (concept read-out reported but not
+    used for the regime-robustness statement)."""
     base_lr = float(cfg["training"]["lr"])
     return [
-        {"id": "functionally_preserving_variant", "label": "lr_0.3x", "lr": 0.3 * base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.0, "seed": 1, "capacity_confounded": False, "anchored": False},
+        {"id": "R1", "label": "lr_0.3x", "lr": 0.3 * base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.0, "seed": 1, "capacity_confounded": False, "anchored": False},
         {"id": "R2", "label": "lr_1x_seed2", "lr": base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.0, "seed": 2, "capacity_confounded": False, "anchored": False},
         {"id": "R3", "label": "lr_3x", "lr": 3.0 * base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.0, "seed": 1, "capacity_confounded": False, "anchored": False},
         {"id": "R4", "label": "k8", "lr": base_lr, "k": 8, "expansion": 4.0, "alpha_mse": 0.0, "seed": 1, "capacity_confounded": True, "anchored": False},
@@ -63,14 +60,14 @@ def resolve_runs(cfg: dict[str, Any]) -> list[dict[str, Any]]:
         {"id": "R6", "label": "exp8_k16", "lr": base_lr, "k": 16, "expansion": 8.0, "alpha_mse": 0.0, "seed": 1, "capacity_confounded": True, "anchored": False},
         {"id": "R7", "label": "anchor_a0.01", "lr": base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.01, "seed": 1, "capacity_confounded": False, "anchored": True},
         {"id": "R8", "label": "anchor_a0.1", "lr": base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 0.1, "seed": 1, "capacity_confounded": False, "anchored": True},
-        {"id": "reconstruction_anchored_variant_a", "label": "anchor_a1.0", "lr": base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 1.0, "seed": 1, "capacity_confounded": False, "anchored": True},
+        {"id": "R9", "label": "anchor_a1.0", "lr": base_lr, "k": 16, "expansion": 4.0, "alpha_mse": 1.0, "seed": 1, "capacity_confounded": False, "anchored": True},
     ]
 
 
 # ---------------------------------------------------------------------------
-# Characterization on sae_reconstruction_val (head-direct == hook path, since
-# the SAE is at the LAST layer: head_from_cls(head, x_hat) equals the patched
-# prediction, so no backbone pass is needed and the numbers match the corresponding analysis).
+# Characterization on sae_reconstruction_val. The SAE sits at the last layer, so
+# head_from_cls(head, x_hat) equals the prediction obtained by writing x_hat into the
+# backbone; no backbone pass is needed.
 # ---------------------------------------------------------------------------
 
 @torch.no_grad()
@@ -107,8 +104,8 @@ def characterize_on_val(sae, head_model, val_raw, val_pred_clean, mu, sigma, dev
 
 
 # ---------------------------------------------------------------------------
-# Concept-stability readout on concept_dev (descriptive; identical code path to
-# the  probe: rank_latents + concept_specs clean + landscape).
+# Concept-stability read-out on concept_dev (descriptive; same code path as the
+# association step: rank_latents + clean concept spec + f_aux landscape counts).
 # ---------------------------------------------------------------------------
 
 def concept_readout(sae, mu, sigma, dev_acts, metrics_dev, device, batch_size) -> dict[str, Any]:
@@ -157,7 +154,7 @@ def run_one(cfg: dict[str, Any], spec: dict[str, Any], out_dir: Path, device) ->
 
     identity = verify_patch_path_identity(backbone, head, data_dir, bs_collect, device)
     if identity["max_abs_diff_full_vs_shortcut"] > 1e-4 or identity["max_abs_diff_full_vs_identity_hook"] > 1e-4:
-        raise SystemExit(f"[{spec['id']}] Sanity 1 (patch-path identity) FAILED: {identity}")
+        raise SystemExit(f"[{spec['id']}] Sanity check (write-path identity) FAILED: {identity}")
 
     train_acts, *_ = collect_or_load_split(model=backbone, data_dir=data_dir, split_name="sae_train", layers=[layer],
                                            batch_size=bs_collect, device=device, output_root=cache_root, use_cache=True, random_seed=seed)
@@ -191,7 +188,7 @@ def run_one(cfg: dict[str, Any], spec: dict[str, Any], out_dir: Path, device) ->
         grad_clip_norm=float(tr.get("grad_clip_norm", 0.0)), alpha_mse=float(spec["alpha_mse"]),
     )
 
-    # Training-stability flags: divergence / scale drift from the r2 diagnostic.
+    # Training-stability flags: divergence and scale drift from the normalized-R2 diagnostic.
     r2diag = history.get("train_r2_norm", [0.0])
     diverged = bool(min(r2diag) < -50.0)
     scale_drift = bool(r2diag[-1] < -1.0)
@@ -232,7 +229,7 @@ def main() -> None:
     ap.add_argument("--config", type=Path, required=True)
     ap.add_argument("--output-dir", type=Path, required=True)
     ap.add_argument("--mode", choices=["run", "aggregation"], default="run")
-    ap.add_argument("--run-id", type=int, default=None, help="0-based index into the pre-registered grid.")
+    ap.add_argument("--run-id", type=int, default=None, help="0-based index into the run grid.")
     ap.add_argument("--device", default=None)
     args = ap.parse_args()
 
@@ -253,7 +250,7 @@ def main() -> None:
                 print(f"WARN missing {p}")
         rows.sort(key=lambda r: r["run_id"])
         write_csv(out_root / "sweep_summary.csv", rows)
-        # R2 seed-check sanity + pre-registered stability statement + reconstruction_anchored_variant_b recommendation.
+        # R2 seed check, regime-robustness statement and anchored-variant recommendation.
         r2 = next((r for r in rows if r["run_id"] == "R2"), None)
         checks = {}
         if r2 is not None:
@@ -269,9 +266,9 @@ def main() -> None:
         anchored = sorted((r for r in rows if r["anchored"]), key=lambda r: r["alpha_mse"])
         analog_alpha = next((r["alpha_mse"] for r in anchored
                              if r["best_clean_auroc"] >= 0.80 and r["best_clean_survives"]), None)
-        checks["regime_robust_functionally_preserving_variant_R6"] = regime_robust
+        checks["regime_robust_R1_R6"] = regime_robust
         checks["anchor_analog_reappears_at_alpha"] = analog_alpha
-        checks["recommend_reconstruction_anchored_variant_b"] = bool(analog_alpha is not None)
+        checks["recommend_R10"] = bool(analog_alpha is not None)
         write_json(out_root / "sweep_checks.json", checks)
         print(json.dumps(checks, indent=2))
         return

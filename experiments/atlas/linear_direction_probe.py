@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Layer-wise linear-probe ceiling for true neutrino direction.
+"""Layer-wise linear-probe baseline for true neutrino direction (supervised baseline).
 
 Fits ridge probes from the CLS residual state at every requested PolarBERT
 residual layer to the same 3D unit-vector direction target used by the frozen
@@ -8,6 +8,8 @@ direction head. Probes are fit on ``concept_dev`` and scored on the disjoint
 
 Layer indexing follows the repository convention: 0 is post-embedding, and
 1..8 are transformer-block outputs.
+
+Outputs: direction_probe_ceiling.csv, summary.json, metadata.json.
 """
 
 from __future__ import annotations
@@ -245,7 +247,7 @@ def main() -> None:
     )
     head = build_directional_head(backbone, checkpoint, cfg, device)
     if head is None:
-        raise SystemExit("No directional head found in checkpoint; direction probe ceiling requires it.")
+        raise SystemExit("No directional head found in checkpoint; the direction probe baseline requires it.")
 
     data_dir = Path(cfg["paths"]["data_dir"])
     splits: Dict[str, Dict[str, Any]] = {}

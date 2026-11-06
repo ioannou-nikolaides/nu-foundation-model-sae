@@ -1,9 +1,9 @@
-"""SAE latent-ablation interventions for causal feature validation.
+"""SAE latent-removal interventions for causal validation of read-outs.
 
-For each ablated latent the hook pattern is:
+For each removed latent the hook pattern is:
   CLS residual → SAE encode → zero target latent → SAE decode → re-inject.
 
-This follows the same residual-stream removal_writing used in fidelity.py but targets
+This follows the same residual-stream write used in fidelity.py but targets
 a single latent rather than full SAE reconstruction fidelity.
 """
 
@@ -26,10 +26,10 @@ def select_control_latents(
     mode: str = "matched_firing_rate",
     exclude: Sequence[int] | None = None,
 ) -> list[int]:
-    """Return `n` control latent ids to ablate alongside the target.
+    """Return `n` control latent ids to remove alongside the target.
 
     With mode='matched_firing_rate', latents are ranked by how closely their
-    firing rate matches the target's, so the ablation comparison is fair.
+    firing rate matches the target's, so the removal comparison is fair.
     ``exclude`` removes latents from the control pool (e.g. known confounded
     dense latents) without affecting whether the target itself may be one of
     them.
@@ -91,7 +91,7 @@ def ablate_latent(
     device: torch.device,
     batch_size: int = 256,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Run ablation for one latent; return per-event (delta_ang_err, prediction_shift).
+    """Run removal of one latent; return per-event (delta_ang_err, prediction_shift).
 
     delta_ang_err[i] = angular_error(pred_ablated[i], truth[i])
                        - angular_error(pred_baseline[i], truth[i])
@@ -170,7 +170,7 @@ def patch_latents(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Generalized single-pass intervention: zero/set/scale a list of latents
     simultaneously in one hook (encode -> modify z at each op's index ->
-    decode -> patch), generalizing :func:`ablate_latent`/:func:`ablate_group`
+    decode -> write back), generalizing :func:`ablate_latent`/:func:`ablate_group`
     (which only zero). ``ops`` is a list of ``(latent_id, mode, value)``
     triples with ``mode`` in ``{"zero", "set", "scale"}`` (``value`` ignored
     for ``"zero"``); mixing modes in one call applies them all in the same
@@ -221,7 +221,7 @@ def patch_latents_predictions(
     device: torch.device,
     batch_size: int = 256,
 ) -> np.ndarray:
-    """Like :func:`patch_latents`, but returns the PATCHED direction predictions
+    """Like :func:`patch_latents`, but returns the post-intervention direction predictions
     as unit vectors ``(N, 3)`` instead of the |angular error|.
 
     This exposes SIGNED components of the prediction (e.g. ``cos(theta_z) =
@@ -229,7 +229,7 @@ def patch_latents_predictions(
     latent pushes the head, not just the magnitude of the disturbance. ``ops`` is
     the same ``[(latent_id, mode, value)]`` list as :func:`patch_latents`
     (``mode`` in ``{"zero","set","scale"}``), applied in one encode->modify->decode
-    pass. Pass ``ops=[]`` to read the unpatched baseline predictions through the
+    pass. Pass ``ops=[]`` to read the unmodified baseline predictions through the
     identical code path.
     """
     block = backbone.transformer_blocks[layer - 1]
@@ -305,7 +305,7 @@ def _subset_rows(
 
 
 # ---------------------------------------------------------------------------
-# Group ablation — ablate a set of latents simultaneously
+# Family-level removal — remove a set of latents simultaneously
 # ---------------------------------------------------------------------------
 
 def _make_group_ablation_hook(
@@ -355,7 +355,7 @@ def ablate_group(
     device: torch.device,
     batch_size: int = 256,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Ablate a group of latents (or empty = SAE baseline); return (delta_original, shift).
+    """Remove a group of latents (or empty = SAE baseline); return (delta_original, shift).
 
     delta_original[i] = angular_error(pred[i], truth[i]) - angular_error(fid_base[i], truth[i])
     shift[i]          = angular_error(pred[i], fid_base[i])
@@ -461,7 +461,7 @@ def _group_subset_rows(
     n_bootstrap: int,
     rng: np.random.Generator,
 ) -> list[dict[str, Any]]:
-    """Build per-subset rows for one ablation run with bootstrap CIs."""
+    """Build per-subset rows for one removal run with bootstrap CIs."""
     rows: list[dict[str, Any]] = []
     for subset_key in report_subsets:
         mask = subset_masks.get(subset_key)
@@ -486,7 +486,7 @@ def _group_subset_rows(
                 "mean_shift": float("nan"),
             })
             continue
-        # delta_sae = delta_original - sae_delta (isolates ablation from SAE overhead)
+        # delta_sae = delta_original - sae_delta (isolates removal from SAE overhead)
         delta_sae = delta_original - sae_delta
         ci_lo_orig, ci_hi_orig = _bootstrap_ci(delta_original, mask, n_bootstrap, rng)
         ci_lo_sae, ci_hi_sae = _bootstrap_ci(delta_sae, mask, n_bootstrap, rng)
@@ -529,7 +529,7 @@ def run_group_ablations(
     device: torch.device,
     batch_size: int = 256,
 ) -> list[dict[str, Any]]:
-    """Run group ablations for all target groups plus random/matched controls.
+    """Run family-level removals (Appendix C.1) for all target groups plus random/matched controls.
 
     Returns a flat list of per-(group, subset) rows including:
       sae_baseline, target, random_control_mean, matched_control_mean, and summary rows.
@@ -560,7 +560,7 @@ def run_group_ablations(
         fid_base.to(fid_truths.device), fid_truths
     ).cpu().numpy()
 
-    # --- SAE reconstruction baseline (no ablation) ---
+    # --- SAE reconstruction baseline (no removal) ---
     print("  [family] computing SAE reconstruction baseline...")
     sae_delta, sae_shift = ablate_group(
         backbone, head_model, sae, layer, mu, sigma,
@@ -586,7 +586,7 @@ def run_group_ablations(
         latent_ids: list[int] = [int(i) for i in grp["latents"]]
         print(f"  [family] ablating group '{group_name}' ({latent_ids})...")
 
-        # Target group ablation
+        # Target group removal
         grp_delta, grp_shift = ablate_group(
             backbone, head_model, sae, layer, mu, sigma,
             fid_x, fid_l, fid_base, fid_truths,
@@ -742,9 +742,9 @@ def _group_summary_row(
         f"target_delta_sae_aux={target_aux:.4f}, "
         f"mean_matched_ctrl_sae_clean={mean_matched_clean:.4f}. "
         + (
-            "Group ablation selectively disrupts clean-readout events."
+            "Group removal selectively disrupts clean-readout events."
             if passed
-            else "Group ablation does not show selective disruption of clean-readout events."
+            else "Group removal does not show selective disruption of clean-readout events."
         )
     )
     return {
@@ -787,7 +787,7 @@ def run_latent_ablation(
     device: torch.device,
     batch_size: int = 256,
 ) -> list[dict[str, Any]]:
-    """Ablate target latent and control latents; return per-(latent, subset) rows.
+    """Remove target latent and control latents; return per-(latent, subset) rows.
 
     The final element in the returned list is a summary row with a `status` key
     of 'passed' or 'failed' used by the interpretation-label logic in reports.py.
@@ -807,7 +807,7 @@ def run_latent_ablation(
 
     all_rows: list[dict[str, Any]] = []
 
-    # --- ablate target latent ---
+    # --- remove target latent ---
     delta_t, shift_t = ablate_latent(
         backbone, head_model, sae, layer, mu, sigma,
         fid_x, fid_l, fid_base, fid_truths,
@@ -831,7 +831,7 @@ def run_latent_ablation(
         )
     )
 
-    # --- ablate control latents ---
+    # --- remove control latents ---
     control_deltas_clean: list[float] = []
     for ctrl_id in control_ids:
         delta_c, shift_c = ablate_latent(
@@ -876,8 +876,8 @@ def run_latent_ablation(
     target_delta_aux = float(target_aux_row["mean_delta_ang_err"]) if target_aux_row else float("nan")
     mean_ctrl_delta_clean = float(np.mean(control_deltas_clean)) if control_deltas_clean else float("nan")
 
-    # Passes if: ablating latent_id disrupts clean events more than controls do,
-    # AND disrupts clean events more than strong-auxiliary events.
+    # Passes if: removing latent_id disrupts clean events more than controls do,
+    # AND disrupts clean events more than auxiliary-dominated events.
     passed = (
         np.isfinite(target_delta_clean)
         and np.isfinite(mean_ctrl_delta_clean)
@@ -891,9 +891,9 @@ def run_latent_ablation(
         f"mean_ctrl_delta_clean={mean_ctrl_delta_clean:.4f}, "
         f"target_delta_aux={target_delta_aux:.4f}. "
         + (
-            "Latent ablation selectively disrupts clean/readout events over controls and strong-auxiliary events."
+            "Latent removal selectively disrupts clean/readout events over controls and auxiliary-dominated events."
             if passed
-            else "Latent ablation does not show selective disruption of clean/readout events."
+            else "Latent removal does not show selective disruption of clean/readout events."
         )
     )
     all_rows.append({

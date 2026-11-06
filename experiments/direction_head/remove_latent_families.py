@@ -1,10 +1,14 @@
 #!/usr/bin/env python
-"""Family-level SAE latent removal on the held-out causal split.
+"""Family-level removal of SAE latents on the held-out causal split (Appendix C.1).
 
-This runner is deliberately narrow: it reuses the SAE intervention
-primitive (`ablate_group`) and adds only the family definitions, decile-matched
-multi-latent controls, verdict logic, plots, and reports needed for the
-distributed-family causal test.
+Removes (zeroes) groups of latents (clean-pair, clean-family, auxiliary-pair, auxiliary-family,
+clean-core) jointly with the `ablate_group` intervention primitive and compares the shift in
+the direction head's angular error (Delta+ on the positive class, Delta- on the negative class,
+selectivity Delta+ - Delta-) with firing-rate-decile-matched control sets of the same size.
+
+Inputs: a YAML config (see configs/family_removal.yaml) giving the polarbert checkpoint, the
+dictionary checkpoint, and the atlas response scores. Outputs: results.csv, verdicts.json,
+metadata.json and summary.md in the output directory.
 """
 
 from __future__ import annotations
@@ -80,9 +84,9 @@ def _load_response_scores(path: Path) -> dict[int, dict[str, Any]]:
 def _load_profile_firing_rates(profile_dir: Path, variable: str) -> dict[int, float]:
     """Weighted overall firing rates from response-profile per-bin stats.
 
-    The exp=4 response_scores.csv does not store overall firing_rate.
-    per_bin_stats.csv does, and each event appears in exactly one bin for a
-    given variable, so a count-weighted average recovers the overall rate.
+    response_scores.csv may not store the overall firing rate, whereas
+    per_bin_stats.csv does. Each event appears in exactly one bin for a given
+    variable, so a count-weighted average recovers the overall rate.
     """
     path = profile_dir / "per_bin_stats.csv"
     if not path.exists():
@@ -114,8 +118,8 @@ def _advance_icecube_dataset_rng(data_dir: Path, start: int, end: int, batch_siz
     """Advance NumPy RNG exactly like constructing one IceCubeDataset iterator.
 
     IceCubeDataset randomizes its batch offset/order in __iter__, so the
-    single-latent checks (which follow a pass over concept_test) require the same
-    RNG consumption before collecting the causal check set.
+    single-latent reference checks (which follow a pass over concept_test) require the
+    same RNG consumption before collecting the causal check set.
     """
     with (data_dir / "memmap_properties.json").open() as f:
         props = json.load(f)
@@ -194,8 +198,8 @@ def build_family_sets(
         if float(profile_firing.get(latent, float("nan"))) >= clean_core_min
     ]
 
-    # clean_pair / aux_pair default to the seed-1 reference-dictionary analogs; a different
-    # SAE seed/dictionary supplies its own via config.
+    # clean_pair / aux_pair default to the latents of the reference dictionary (seed 1); a
+    # different dictionary seed supplies its own via config.
     aux_extra = [int(x) for x in family_cfg.get("aux_pair_extra_latents", [])]
     aux_pair = sorted(dict.fromkeys([int(x) for x in family_cfg.get("aux_pair_latents", [195])] + aux_extra))
     clean_pair = [int(x) for x in family_cfg.get("clean_pair_latents", [640, 1006])]
@@ -214,7 +218,7 @@ def build_family_sets(
         "aux_family_count": len(aux_family),
         "clean_core_count": len(clean_core),
         "aux_pair_note": (
-            "No second control-surviving auxiliary latent is configured; using {195} only."
+            "No second auxiliary latent surviving the matched controls is configured; using {195} only."
             if not aux_extra else f"Configured aux extras: {aux_extra}"
         ),
         "clean_removed_by_exclusion": sorted(set(raw_clean) & set(excluded)),
@@ -410,26 +414,26 @@ def write_summary(out_dir: Path, cfg: dict[str, Any], verdicts: dict[str, Any], 
     family_verdicts = verdicts["families"]
     any_causal = any(v["status"] == "concept-causal" for v in family_verdicts.values())
     branch = (
-        "family is causal -> distributed encoding"
+        "at least one family passes the family-level removal criteria"
         if any_causal
-        else "null survives family ablation -> representational claim defensible"
+        else "no family passes the family-level removal criteria"
     )
     lines = [
-        "# Family-Level Joint SAE Latent Ablation",
+        "# Family-Level Joint SAE Latent Removal",
         "",
         f"Experiment: `{cfg['experiment_name']}`",
         f"Causal split: `{cfg['causal_ablation'].get('split', 'causal_test')}`",
         f"Response profile: `{cfg['paths']['response_scores']}`",
         "",
-        f"Interpretation branch: **{branch}**",
+        f"Outcome: **{branch}**",
         "",
         "## Family Definitions",
         "",
         f"- Raw clean-family count (ams <= -0.85): `{family_info['raw_clean_family_count']}`",
         f"- Clean-family count after exclusion: `{family_info['clean_family_count_after_exclusion']}`",
-        f"- Aux-family count (ams >= +0.85): `{family_info['aux_family_count']}`",
+        f"- Auxiliary-family count (ams >= +0.85): `{family_info['aux_family_count']}`",
         f"- Clean-core count (clean family and firing rate >= 0.05): `{family_info['clean_core_count']}`",
-        f"- Aux-pair rule: {family_info['aux_pair_note']}",
+        f"- Auxiliary-pair rule: {family_info['aux_pair_note']}",
         f"- Clean latents removed by exclusion: `{family_info['clean_removed_by_exclusion']}`",
         "",
         "## Verdicts",
@@ -624,7 +628,7 @@ def main() -> None:
     )
     head_model = build_directional_head(backbone, Path(cfg["paths"]["checkpoint"]), cfg, device)
     if head_model is None:
-        raise SystemExit("No directional head found in checkpoint; cannot run causal ablation.")
+        raise SystemExit("No directional head found in checkpoint; cannot run the causal removal.")
 
     causal_cfg = cfg["causal_ablation"]
     causal_split = causal_cfg.get("split", "causal_test")
@@ -712,12 +716,11 @@ def main() -> None:
         name = str(family["name"])
         latents = [int(x) for x in family["latents"]]
         if not latents:
-            # An empty family is legitimate when a seed/dictionary has no analog
-            # for that role (e.g. seed 3 has no isolated auxiliary latent, so its
-            # aux_pair is empty). Skip it rather than aborting the whole run.
+            # An empty family is legitimate when a dictionary has no analog for that role
+            # (e.g. no isolated auxiliary latent, so aux_pair is empty). Skip it.
             print(f"\nSkipping family {name}: no latents (no analog for this role).")
             continue
-        print(f"\nAblating family {name} ({len(latents)} latents)...")
+        print(f"\nRemoving family {name} ({len(latents)} latents)...")
         controls = sample_decile_matched_controls(latents, deciles, excluded_set, n_controls, rng)
         target_delta, target_shift = ablate_group(
             backbone, head_model, sae, layer, mu, sigma,

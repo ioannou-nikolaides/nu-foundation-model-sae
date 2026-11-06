@@ -1,6 +1,5 @@
-# Dictionary grid search with downstream-fidelity evaluation.
-# Reproduces the selected model (layer 8, k=16, BatchTopK, seed 1) and the layer
-# sweep across layers 3, 4, 7 and 8.
+# Dictionary grid with downstream-fidelity evaluation (Table 1).
+# Covers layers 3, 4, 7 and 8 and k in {16, 24, 32} with BatchTopK.
 
 device: auto
 
@@ -12,7 +11,7 @@ paths:
   timestamp_subdir: true
 
 activations:
-  # Paper-grade disjoint splits (sae_train / sae_reconstruction_val). SAE weights from
+  # Disjoint splits (sae_train / sae_reconstruction_val). Weights from
   # sae_train; reconstruction/fidelity monitored on sae_reconstruction_val.
   train_split:     sae_train
   val_split:       sae_reconstruction_val

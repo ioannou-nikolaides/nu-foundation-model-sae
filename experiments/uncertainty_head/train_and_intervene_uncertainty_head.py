@@ -1,13 +1,20 @@
 #!/usr/bin/env python
-"""Uncertainty-head study for the frozen PolarBERT direction model.
+"""Uncertainty-head study for the frozen PolarBERT direction model (Sec. 4.3, Appendix C.5).
 
-This driver builds fault-tolerant caches and trains two scalar regressors for
-the frozen direction head's per-event angular error:
+Builds fault-tolerant caches and trains two scalar regressors (the linear
+U_lin and the MLP U_MLP) for the frozen direction head's per-event angular
+error:
 
     y = log(delta_psi_deg + 1)
 
-Further steps add the selection and readout-span checks, the interventions through
-SAE latents, the verdict, and the report, all under the same step harness.
+Further steps compute the selection and readout-span checks, the removal,
+writing and dose-response interventions through SAE latents (M1 = mean shift in
+predicted log error), and the verdict. All steps run under the same
+fault-tolerant step harness.
+
+Inputs: a YAML config (see configs/uncertainty_head.yaml) and an output
+directory. Outputs: per-step directories with CSV/JSON summaries, checkpoints
+and a manifest.json status file.
 """
 
 from __future__ import annotations
@@ -37,10 +44,10 @@ class Manifest:
 
     def _flush(self) -> None:
         # Best-effort only: when many processes share one out_dir/manifest.json,
-        # independent Manifest instances race on the same ".tmp" path. manifest.json is a human-readable
-        # status file, not read back by any code path, so a lost/garbled
-        # update here must never abort the caller's actual (already-completed)
-        # work -- swallow and log instead of raising.
+        # independent Manifest instances race on the same ".tmp" path.
+        # manifest.json is a human-readable status file that no code path
+        # reads back, so a lost or garbled update must not abort already
+        # completed work; swallow and log instead of raising.
         self.data["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
         try:
             tmp = self.path.with_suffix(f".tmp{os.getpid()}")
@@ -60,7 +67,7 @@ class Manifest:
 
 def run_step(name: str, fn: Callable[[], Any], manifest: Manifest, out_dir: Path) -> Any:
     """Run one step guarded: log start, catch any exception, write a partial
-    marker, update the manifest, and RETURN None on failure so the run continues."""
+    marker, update the manifest, and return None on failure so the run continues."""
     sdir = out_dir / name
     sdir.mkdir(parents=True, exist_ok=True)
     print(f"\n{'='*70}\n[step] {name} START\n{'='*70}", flush=True)
@@ -388,12 +395,12 @@ def _patch_and_read_u_mlp(
     device: Any,
     batch_size: int,
 ) -> np.ndarray:
-    """Write or remove SAE latents at the validated residual hook site, then read uncertainty MLP.
+    """Write or remove SAE latents at the validated residual hook site, then read the uncertainty MLP.
 
     This mirrors ``concept_validation.interventions._make_patch_hook`` /
-    ``patch_latents`` exactly through encode -> modify z -> decode -> write back,
-    but captures the modified CLS residual and evaluates uncertainty MLP directly instead
-    of forwarding a direction head.
+    ``patch_latents`` through encode -> modify z -> decode -> write back, but
+    captures the modified CLS residual and evaluates the uncertainty MLP
+    directly instead of forwarding a direction head.
     """
     import torch
 
@@ -521,7 +528,7 @@ def _resolve_intervention_families(cfg: dict[str, Any]) -> dict[str, list[int]]:
     if not response_path.exists():
         missing = [name for name in ("clean_family", "aux_family") if not families[name]]
         raise RuntimeError(
-            "Interventions require published full family id lists for "
+            "Interventions require full family id lists for "
             f"{missing}. Populate intervention.families in the YAML or make "
             f"response_scores available at {response_path}."
         )
@@ -581,7 +588,7 @@ def _step4_pass(verdicts: dict[str, Any], name: str) -> bool:
 
 
 def _build_step4_verdict(C: dict[str, Any]) -> dict[str, Any]:
-    missing = [name for name in ("training", "event_selection", "intervention") if C.get(name) is None]
+    missing = [name for name in ("training", "readout_span", "intervention") if C.get(name) is None]
     if missing:
         return {
             "status": "skipped",
@@ -589,7 +596,7 @@ def _build_step4_verdict(C: dict[str, Any]) -> dict[str, Any]:
         }
 
     training = C["training"]
-    event_selection = C["event_selection"]
+    readout_span = C["readout_span"]
     intervention = C["intervention"]
     verdicts = intervention.get("verdicts")
     if not isinstance(verdicts, dict):
@@ -644,28 +651,26 @@ def _build_step4_verdict(C: dict[str, Any]) -> dict[str, Any]:
             "primary removals chose H2, while writing verdict(s) support causal transfer: "
             + ", ".join(writing_passed)
         )
-    # NOTE: deliberately not flagging "branch in (H1,H1f) but all writings
-    # failed" as a deviation. Writings (donor-value SET, not zero-ablation)
-    # are a strictly harder bar than removal, and non-confirmation is not
-    # contradiction -- for a genuine H1f (distributed-code) result it is
-    # the EXPECTED outcome that single-latent donor writes underperform a
-    # family-level zeroing. Flagging that as "mixed" would misrepresent a
-    # clean, internally-consistent result as inconsistent.
+    # A branch in (H1, H1f) with all writings failing is deliberately not
+    # flagged as a deviation. Writing donor values is a strictly harder bar
+    # than removal, and non-confirmation is not contradiction: for a
+    # distributed-code (H1f) result, single-latent donor writes are expected
+    # to underperform a family-level removal.
     mixed_signal = bool(deviations)
 
     zero_640 = verdicts["zero_640"]
     zero_195 = verdicts["zero_195"]
-    event_selection_readout_span = event_selection["readout_span"]
+    readout_span_summary = readout_span["readout_span"]
     evidence = (
         "uncertainty MLP concept_test AUROC="
         f"{_fmt_step4(training['u_mlp']['concept_test_auroc'])} vs B1="
         f"{_fmt_step4(training['context']['B1_cls_256d_test_auroc_reproduced'])}; "
         "readout_span uncertainty MLP top1 R2="
-        f"{_fmt_step4(event_selection_readout_span['u_mlp_top1_named_span_R2'])}, "
+        f"{_fmt_step4(readout_span_summary['u_mlp_top1_named_span_R2'])}, "
         "U-lin R2="
-        f"{_fmt_step4(event_selection_readout_span['u_lin_named_span_R2'])}, "
+        f"{_fmt_step4(readout_span_summary['u_lin_named_span_R2'])}, "
         "named directions="
-        f"{event_selection_readout_span['n_named_directions']}; "
+        f"{readout_span_summary['n_named_directions']}; "
         "Intervention thresholds M1_abs>="
         f"{_fmt_step4(intervention['thresholds']['m1_abs_threshold'])}, z>="
         f"{_fmt_step4(intervention['thresholds']['z_threshold'])}; "
@@ -692,7 +697,7 @@ def _build_step4_verdict(C: dict[str, Any]) -> dict[str, Any]:
         "family_removal_passes": family_passes,
         "writings": writing_passes,
         "dose_response": dose_passes,
-        "readout_span": event_selection_readout_span,
+        "readout_span": readout_span_summary,
         "mixed_signal": mixed_signal,
         "deviation_note": " ".join(deviations) if deviations else "",
         "evidence": evidence,
@@ -704,7 +709,7 @@ def _build_step4_verdict(C: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def build_caches(cfg: dict[str, Any], out_dir: Path, manifest: Manifest) -> dict[str, Any]:
-    """Compute + checkpoint every expensive input once. Each sub-block is guarded
+    """Compute and checkpoint every expensive input once. Each sub-block is guarded
     so a partial cache still lets later steps run on whatever is available."""
     import torch
 
@@ -874,7 +879,7 @@ def sanity_checks(cfg: dict[str, Any], C: dict[str, Any], manifest: Manifest) ->
             tolerance_deg=BASELINE_TOLERANCE_DEG,
             ok=ok,
         )
-        print(f"[sanity] causal_test delta_psi mean={observed:.3f} published={PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG:.3f} ok={ok}", flush=True)
+        print(f"[sanity] causal_test delta_psi mean={observed:.3f} paper={PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG:.3f} ok={ok}", flush=True)
 
     def _b1_reproduction() -> None:
         dev = C["splits"]["concept_dev"]
@@ -896,7 +901,7 @@ def sanity_checks(cfg: dict[str, Any], C: dict[str, Any], manifest: Manifest) ->
             ok=ok,
             **b1,
         )
-        print(f"[sanity] B1 cls AUROC test={b1['test_auroc']:.4f} published={published:.3f} ok={ok}", flush=True)
+        print(f"[sanity] B1 cls AUROC test={b1['test_auroc']:.4f} paper={published:.3f} ok={ok}", flush=True)
 
     def _frozen_review() -> None:
         backbone_req = sum(int(p.requires_grad) for p in C["backbone"].parameters())
@@ -1316,8 +1321,8 @@ def _u_mlp_jacobians(model: Any, h_norm: np.ndarray, idx: np.ndarray, device: An
     import torch
     from torch.func import jacrev, vmap
 
-    # uncertainty MLP has a scalar output, so each per-event Jacobian is one 256-d
-    # gradient vector: local rank 1 by construction, not an empirical finding.
+    # The uncertainty MLP has a scalar output, so each per-event Jacobian is one
+    # 256-d gradient vector: local rank 1 by construction, not an empirical finding.
     def scalar_head(hn):
         return model(hn.unsqueeze(0)).reshape(())
 
@@ -1409,7 +1414,7 @@ def _per_named_abscos(v: np.ndarray, C_named: np.ndarray, names: list[str]) -> l
     return sorted(rows, key=lambda r: -float(r["abs_cos"]))
 
 
-def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: Manifest) -> Callable[[Path], dict[str, Any]]:
+def readout_span_analysis(C: dict[str, Any], cfg: dict[str, Any], manifest: Manifest) -> Callable[[Path], dict[str, Any]]:
     def _run(sdir: Path) -> dict[str, Any]:
         from experiments.direction_head.compute_head_aligned_sensitivity import _named_directions, _ortho_basis
 
@@ -1419,7 +1424,7 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
             raise RuntimeError(f"missing required split caches: {missing}")
 
         seed = int(cfg.get("random_seed", 123))
-        s2 = cfg.get("event_selection", {})
+        s2 = cfg.get("readout_span", {})
         n_jac = int(s2.get("n_jacobian", 8000))
         jac_batch = int(s2.get("jac_batch", 512))
         top_k = int(s2.get("top_k", 16))
@@ -1428,7 +1433,7 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
         dev = C["splits"]["concept_dev"]
         test = C["splits"]["concept_test"]
 
-        print("[event_selection] computing uncertainty MLP scalar-output Jacobians on concept_dev", flush=True)
+        print("[readout_span] computing uncertainty MLP scalar-output Jacobians on concept_dev", flush=True)
         idx_dev = _sample_indices(dev["h_norm"].shape[0], n_jac, seed)
         Jdev = _u_mlp_jacobians(u_mlp, dev["h_norm"], idx_dev, device, jac_batch)
         _safe_savez(sdir / "jacobian_dev.npz", J=Jdev, idx=idx_dev)
@@ -1460,7 +1465,7 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
         )
         v1_dev = _unit(top_dirs[0])
 
-        print("[event_selection] computing held-out uncertainty MLP Jacobians on concept_test", flush=True)
+        print("[readout_span] computing held-out uncertainty MLP Jacobians on concept_test", flush=True)
         idx_test = _sample_indices(test["h_norm"].shape[0], n_jac, seed + 1)
         Jtest = _u_mlp_jacobians(u_mlp, test["h_norm"], idx_test, device, jac_batch)
         _safe_savez(sdir / "jacobian_test.npz", J=Jtest, idx=idx_test)
@@ -1535,7 +1540,7 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
         _json_write(sdir / "readout_span_or_selection_heldout.json", heldout)
         _fig_selection_dev_vs_test(sdir / "F2_selection_dev_vs_test.png", spectrum_dev, captured)
 
-        print("[event_selection] building named-direction matrix using causal-basis helper", flush=True)
+        print("[readout_span] building named-direction matrix using causal-basis helper", flush=True)
         named_context = _named_context_from_uncertainty_cache(C)
         dicts = {"activation": (C["sae"], C["mu"], C["sigma"])}
         named = _named_directions(cfg, named_context, dicts)
@@ -1567,10 +1572,10 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
                 "top_named": u_lin_per[:10],
             },
             {
-                # Direction-head reference from the head-aligned sensitivity analysis:
-                # top-4 named-span R2 = 0.587, with physics-probe max |cos| < 0.06
-                # and overlap carried mostly by generic PCA axes.
-                "model": "Direction head top causal subspace (published)",
+                # Direction-head reference from the head-aligned sensitivity basis
+                # (Appendix A.3): top-4 named-span R2 = 0.587, with physics-probe
+                # max |cos| < 0.06 and overlap carried mostly by generic PCA axes.
+                "model": "Direction head top causal subspace (paper, Appendix A.3)",
                 "named_span_R2": 0.587,
                 "max_physics_named_abs_cos_less_than": 0.06,
                 "note": "Reference row from the direction-head analysis; not recomputed here.",
@@ -1606,7 +1611,7 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
         _fig_readout_span_bars(sdir / "F3_readout_span_bars.png", readout_span_rows)
 
         summary = {
-            "step": "event_selection_selection",
+            "step": "readout_span_analysis",
             "primary_axis": "uncertainty MLP aggregation top-1 right singular vector of scalar-output Jacobians",
             "local_rank_note": heldout["local_rank_note"],
             "dev_spectrum": heldout["dev_spectrum"],
@@ -1630,8 +1635,8 @@ def event_selection_selection(C: dict[str, Any], cfg: dict[str, Any], manifest: 
             },
         }
         _json_write(sdir / "summary.json", summary)
-        C["event_selection"] = summary
-        manifest.data["event_selection_summary"] = summary
+        C["readout_span"] = summary
+        manifest.data["readout_span_summary"] = summary
         manifest._flush()
         print(json.dumps(summary, indent=2, default=str), flush=True)
         return summary
@@ -1785,12 +1790,12 @@ def _intervention_setup(
         "clean_family": (
             "intervention config hardcoded list"
             if s3.get("families", {}).get("clean_family")
-            else f"resolved from published response_scores artifact {s3.get('response_scores')}"
+            else f"resolved from response_scores artifact {s3.get('response_scores')}"
         ),
         "aux_family": (
             "intervention config hardcoded list"
             if s3.get("families", {}).get("aux_family")
-            else f"resolved from published response_scores artifact {s3.get('response_scores')}"
+            else f"resolved from response_scores artifact {s3.get('response_scores')}"
         ),
     }
 
@@ -2700,7 +2705,7 @@ FULL_STAGE_ORDER = [
     "caches",
     "sanity",
     "training_train",
-    "event_selection_selection",
+    "readout_span_analysis",
     "intervention_interventions",
     "step4_verdict",
 ]
@@ -2733,7 +2738,7 @@ def _load_training_checkpoints_from_disk(C: dict[str, Any], out_dir: Path) -> No
 def _load_prior_step_summaries_from_disk(C: dict[str, Any], out_dir: Path) -> None:
     for key, rel in (
         ("training", Path("training_train") / "summary.json"),
-        ("event_selection", Path("event_selection_selection") / "summary.json"),
+        ("readout_span", Path("readout_span_analysis") / "summary.json"),
         ("intervention", Path("intervention_interventions") / "intervention_summary.json"),
     ):
         if C.get(key) is None:
@@ -2772,8 +2777,8 @@ def main() -> None:
     print(f"Output: {out_dir}", flush=True)
     requested = _parse_step_list(args.steps)
 
-    # Caches are the one hard dependency: guard them but if they fail entirely,
-    # each step will also fail-safe (and be recorded) rather than aborting.
+    # Caches are the one hard dependency: guard them, and if they fail entirely
+    # each step also fails safe (and is recorded) rather than aborting.
     C = run_step("caches", lambda sdir: build_caches(cfg, out_dir, manifest), manifest, out_dir) if requested else None
     if C is None:
         manifest.set_step("ALL", "aborted", reason="cache build failed; see caches/FAILED.txt")
@@ -2817,10 +2822,10 @@ def main() -> None:
     if "training_train" in requested:
         run_step("training_train", training_train(C, cfg, manifest), manifest, out_dir)
 
-    if "event_selection_selection" in requested:
+    if "readout_span_analysis" in requested:
         if "training_train" not in requested:
             _load_training_checkpoints_from_disk(C, out_dir)
-        run_step("event_selection_selection", event_selection_selection(C, cfg, manifest), manifest, out_dir)
+        run_step("readout_span_analysis", readout_span_analysis(C, cfg, manifest), manifest, out_dir)
 
     if "intervention_interventions" in requested:
         if "training_train" not in requested:

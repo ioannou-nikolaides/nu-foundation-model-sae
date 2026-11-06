@@ -1,28 +1,28 @@
 #!/usr/bin/env python
-"""Morphology contrast ("elongated vs compact", never track vs cascade).
+"""Morphology contrast ("elongated vs compact", not track vs cascade) at several layers (Appendix B.4).
 
-Isolation (concept_dev) -> held-out validation (concept_test) -> conditional causal
-(causal_test), run at L8 (reference dictionary) AND at L2/L3 (per-layer dictionaries),
-because morphology may reside in earlier layers than the final one.
+Association step (concept_dev) -> held-out validation (concept_test) -> conditional causal
+test (causal_test), run at layer 8 (reference dictionary) and at layers 2/3 (per-layer
+dictionaries), because morphology may be represented in earlier layers than the final one.
 
-Classes come from the FROZEN concept_dev thresholds (`thresholds.json`), using
-the scheme selected by the layer comparison (strict or relaxed):
+Classes come from the concept_dev thresholds (`thresholds.json`), using the scheme selected by
+the layer comparison (strict or relaxed):
   strict   elongated=(|v|>=P80 AND L>=P80)         compact=(|v|<=P20 AND L<=P20)
   relaxed  elongated=(|v|>=P80 AND NOT L<=P20)      compact=(|v|<=P20 AND NOT L>=P80)
-Precut-passing events only (precut_pass_min:0.5). Matching/control schemes match on
-{n_pulses,total_charge,f_aux,q_aux,zenith,azimuth} - NEVER on |v|,L,t_extent,
-top5_charge_frac,z_rms (those define/leak the concept).
+Only events passing the pre-cut are used (precut_pass_min: 0.5). Matched-control schemes match
+on {n_pulses, total_charge, f_aux, q_aux, zenith, azimuth} and never on |v|, L, t_extent,
+top5_charge_frac or z_rms, which define the concept.
 
-Frozen verdict criteria (identical to the other contrasts):
-  isolation: dev AUROC>=0.70 AND min matched-control AUROC>=0.65 AND top-1% enrichment>=3x
-  causal:    0.05 deg floor AND z>=2 sigma vs 20 matched controls (density-excluded pool)
-Conditional causal: if no candidate survives validation at a layer, write
-`causal/skipped.json` (report, never silently omit).
+Criteria (same as the other contrasts):
+  association: dev AUROC >= 0.70 AND min matched-control AUROC >= 0.65 AND top-1% enrichment >= 3x
+  causal:      0.05 deg floor AND z >= 2 sigma vs 20 matched controls (density-excluded pool)
+Conditional causal test: if no candidate survives validation at a layer, write
+`causal/skipped.json` so the omission is reported.
 
-Cross-checks: class-conditional median Delta_psi (expect
-elongated < compact); linear-probe ceiling for L and |v| per layer; any surviving
-candidate is cross-checked against the error_predictive Delta_psi watchlist (a
-"morphology" latent that is really an error/dense latent is reported as such).
+Cross-checks: class-conditional median Delta_psi (expect elongated < compact); linear-probe
+baseline for L and |v| per layer; surviving candidates are compared with the error read-out
+Delta_psi latent list (a "morphology" latent that is really an error- or density-associated
+latent is reported as such).
 """
 
 from __future__ import annotations
@@ -142,7 +142,7 @@ def class_cuts(thr: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     else:  # relaxed: primary extreme AND secondary not in opposite quintile
         elong = {**base, "linefit_speed_min": v_hi, "linearity_min": L_lo}
         compact = {**base, "linefit_speed_max": v_lo, "linearity_max": L_hi}
-    return {"eloncriteriond": elong, "compact": compact, "scheme": scheme}
+    return {"elongated": elong, "compact": compact, "scheme": scheme}
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +178,7 @@ def isolate(z: np.ndarray, metrics: Dict[str, np.ndarray], pos: np.ndarray, neg:
 
 
 # ---------------------------------------------------------------------------
-# Probe ceiling (per layer, continuous L and |v|)
+# Linear-probe baseline (per layer, continuous L and |v|)
 # ---------------------------------------------------------------------------
 
 def probe_ceiling(cls_dev: np.ndarray, cls_test: np.ndarray, metrics_dev, metrics_test,
@@ -213,7 +213,7 @@ def run_layer(layer: int, saes, dev, test, causal, cuts: Dict[str, Any], cfg, se
     min_per = int(cfg.get("controls", {}).get("min_per_class_per_bin", 5))
     top_k = int(cfg.get("ranking", {}).get("top_latents", 30))
 
-    pos_dev = mask_from_cuts(dev["metrics"], cuts["eloncriteriond"])
+    pos_dev = mask_from_cuts(dev["metrics"], cuts["elongated"])
     neg_dev = mask_from_cuts(dev["metrics"], cuts["compact"])
     rows = isolate(dev["z"][layer], dev["metrics"], pos_dev, neg_dev, CONTROL_SCHEMES,
                    bins, min_per, seed, thr, top_k)
@@ -223,8 +223,8 @@ def run_layer(layer: int, saes, dev, test, causal, cuts: Dict[str, Any], cfg, se
               [{"latent": r["latent"], **c} for r in rows[:top_k] for c in r.get("control_rows", [])])
     survivors = [r for r in rows[:top_k] if r.get("survives")]
 
-    # Held-out validation on concept_test for isolation survivors.
-    pos_test = mask_from_cuts(test["metrics"], cuts["eloncriteriond"])
+    # Held-out validation on concept_test for association survivors.
+    pos_test = mask_from_cuts(test["metrics"], cuts["elongated"])
     neg_test = mask_from_cuts(test["metrics"], cuts["compact"])
     val_rows = []
     validated = []
@@ -247,7 +247,7 @@ def run_layer(layer: int, saes, dev, test, causal, cuts: Dict[str, Any], cfg, se
             validated.append(lat)
     write_csv(ldir / "validation.csv", val_rows)
 
-    # Conditional causal on causal_test.
+    # Conditional causal test on causal_test.
     causal_summaries = []
     if validated:
         z_causal = causal["z"][layer]
@@ -259,8 +259,8 @@ def run_layer(layer: int, saes, dev, test, causal, cuts: Dict[str, Any], cfg, se
             summ = causal_zero_latent(
                 backbone, head, saes[layer][0], layer, saes[layer][1], saes[layer][2],
                 causal["fid_x"], causal["fid_l"], causal["fid_truths"], causal["fid_base"],
-                causal["metrics"], z_causal, lat, cuts["eloncriteriond"], cuts["compact"],
-                "eloncriteriond", "compact", excluded, n_ctrl, device, batch_size,
+                causal["metrics"], z_causal, lat, cuts["elongated"], cuts["compact"],
+                "elongated", "compact", excluded, n_ctrl, device, batch_size,
                 ldir / "causal" / f"latent_{lat}.csv")
             causal_summaries.append(summ)
         write_json(ldir / "causal" / "summary.json", {"latents": validated, "summaries": causal_summaries})
@@ -305,7 +305,7 @@ def main() -> None:
     min_doms = int(thr_json["precut"]["min_hit_doms"]); min_strings = int(thr_json["precut"]["min_hit_strings"])
     cuts = class_cuts(thr_json)
 
-    # SAEs per layer: L8 canonical + L2/L3 per-layer bank (paths from config).
+    # SAEs per layer: layer-8 reference dictionary + layer-2/3 per-layer dictionaries (paths from config).
     sae_paths: Dict[int, str] = {int(k): v for k, v in cfg["sae_by_layer"].items()}
     layers = sorted(sae_paths.keys())
     saes = {}
@@ -327,15 +327,15 @@ def main() -> None:
         splits[split] = collect_split(cfg, backbone, head, saes, layers, geo, split, batch_size, device,
                                        min_doms, min_strings)
 
-    # Check: class-conditional median Delta_psi on concept_dev (expect elongated < compact).
+    # Sanity check: class-conditional median Delta_psi on concept_dev (expect elongated < compact).
     md = splits["concept_dev"]["metrics"]
-    pos = mask_from_cuts(md, cuts["eloncriteriond"]); neg = mask_from_cuts(md, cuts["compact"])
+    pos = mask_from_cuts(md, cuts["elongated"]); neg = mask_from_cuts(md, cuts["compact"])
     med_e = float(np.median(md["delta_psi"][pos])); med_c = float(np.median(md["delta_psi"][neg]))
     primary = md["linefit_speed"] > thr_json["linefit_speed_p_high"]
     dropped = int((primary & ~pos & (md["precut_pass"] > 0.5)).sum())
-    sanity = {"median_delta_psi_eloncriteriond": med_e, "median_delta_psi_compact": med_c,
-              "expected_eloncriteriond_lt_compact": bool(med_e < med_c),
-              "n_eloncriteriond": int(pos.sum()), "n_compact": int(neg.sum()),
+    sanity = {"median_delta_psi_elongated": med_e, "median_delta_psi_compact": med_c,
+              "expected_elongated_lt_compact": bool(med_e < med_c),
+              "n_elongated": int(pos.sum()), "n_compact": int(neg.sum()),
               "primary_extreme_dropped_by_secondary": dropped, "class_scheme": cuts["scheme"]}
     write_json(out_dir / "class_sanity.json", sanity)
 

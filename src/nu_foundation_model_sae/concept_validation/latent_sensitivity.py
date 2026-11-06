@@ -2,15 +2,15 @@
 
 A *diagnostic*, not a correction: for a target SAE latent (or a PCA component)
 this measures, per held-out event, how much the direction head's output moves
-when that representation-space direction is ablated at the SAE hook site. Two
+when that representation-space direction is removed at the SAE hook site. Two
 scores per event:
 
-  * ``delta`` (Δ_ℓ)  = θ_err(f_ablated, y) − θ_err(f_base, y)   — label-dependent.
-  * ``sigma`` (σ_ℓ)  = ∠(û_base, û_ablated)                     — label-free proxy.
+  * ``delta`` (Δ_ℓ)  = θ_err(f_removed, y) − θ_err(f_base, y)   — label-dependent.
+  * ``sigma`` (σ_ℓ)  = ∠(û_base, û_removed)                     — label-free proxy.
 
-The question is whether a latent's ablation effect is concentrated in a
-physically identifiable region of part space (charge, multiplicity, aux, …),
-i.e. whether SAE ablation is an interpretable stress test of reconstruction
+The question is whether a latent's removal effect is concentrated in a
+physically identifiable region of event space (charge, multiplicity, auxiliary fraction, …),
+i.e. whether SAE latent removal is an interpretable stress test of reconstruction
 dependence. All heavy machinery (replacement hook, angular error, matched-firing
 controls) is reused from ``interventions`` / ``fidelity``.
 """
@@ -51,7 +51,7 @@ def encode_latents(
     return np.concatenate(out, axis=0)
 
 
-# ---------------------------------------------------------------- ablation
+# ---------------------------------------------------------------- removal
 
 
 @torch.no_grad()
@@ -81,7 +81,7 @@ def ablate_latent_capture(
     backbone, head_model, sae, layer: int, mu: torch.Tensor, sigma: torch.Tensor,
     fid_x, fid_l, fid_base, fid_truths, latent_id: int, device: torch.device, batch_size: int = 256,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """SAE single-latent zero-ablation; per-event (delta, sigma, ablated_dir)."""
+    """SAE single-latent removal (set to zero); per-event (delta, sigma, ablated_dir)."""
     block = backbone.transformer_blocks[layer - 1]
     hook = _make_ablation_hook(sae, mu, sigma, latent_id, "zero", device)
     return _run_capture(backbone, head_model, block, hook, fid_x, fid_l, fid_base, fid_truths,
@@ -104,7 +104,7 @@ def ablate_pca_capture(
     backbone, head_model, layer: int, mu: torch.Tensor, sigma: torch.Tensor, mean: torch.Tensor,
     component: torch.Tensor, fid_x, fid_l, fid_base, fid_truths, device: torch.device, batch_size: int = 256,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """PCA single-component projection-removal; per-event (delta, sigma, ablated_dir)."""
+    """PCA single-component projection removal; per-event (delta, sigma, ablated_dir)."""
     block = backbone.transformer_blocks[layer - 1]
     hook = _pca_remove_hook(component.to(device), mean.to(device), mu.to(device), sigma.to(device))
     return _run_capture(backbone, head_model, block, hook, fid_x, fid_l, fid_base, fid_truths,

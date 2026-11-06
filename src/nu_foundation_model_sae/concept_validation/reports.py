@@ -76,7 +76,7 @@ def write_summary(
     out_dir.mkdir(parents=True, exist_ok=True)
     min_auroc = float(cfg.get("thresholds", {}).get("min_survival_auroc", 0.75))
     # The summary row (with 'status') is the last row appended by run_latent_ablation.
-    # For not_requested/not_requested stubs the first (and only) row carries 'status'.
+    # For not_requested stubs the first (and only) row carries 'status'.
     _status_rows = [r for r in causal_rows if "status" in r]
     causal_status = str(_status_rows[-1]["status"]) if _status_rows else "not_run"
     label = interpretation_label(association, matched_rows, prespecified_rows, causal_status, min_auroc)
@@ -93,7 +93,7 @@ def write_summary(
         "",
         f"Interpretation label: **{label}**",
         "",
-        "Do not call this a validated feature unless causal ablation passes.",
+        "Do not call this a validated read-out unless causal removal passes.",
         "",
         "## Association",
         "",
@@ -152,7 +152,7 @@ def write_summary(
         lines.append(f"| {row['metric']} | {fmt(row['mean'])} | {fmt(row['ci_low'])} | {fmt(row['ci_high'])} |")
     lines += [
         "",
-        "## Causal Ablation",
+        "## Causal Removal",
         "",
     ]
     status_rows = [row for row in causal_rows if "status" in row]
@@ -160,7 +160,7 @@ def write_summary(
         for row in status_rows:
             lines.append(f"- `{row['status']}`: {row.get('message', '')}")
     else:
-        lines.append("- `not_run`: causal ablation was not requested or did not run.")
+        lines.append("- `not_run`: causal removal was not requested or did not run.")
     lines += [
         "",
         "## Outputs",

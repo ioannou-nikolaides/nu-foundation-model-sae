@@ -1,24 +1,25 @@
 #!/usr/bin/env python
-"""Writing and graded scaling of validated SAE latents.
+"""Writing, swap and dose-response interventions on SAE latents (Appendix C.3).
 
-Single-latent removal, family-level removal and energy-within-class removal are
-one-sided interventions: it can only
-show a null (removing a feature does nothing) or a positive (removing it hurts
-performance). This script does the complementary intervention -- WRITE
-concept-typical activations into events of the opposite class (writing),
-and, for latent 973, SCALE its activation gradedly instead of zeroing it. A
-null under both removal and writing is a stronger claim than a null under
-removal alone; a positive under writing (with a null under removal) is an
-asymmetric causal effect.
+Single-latent removal, family-level removal and brightness-within-class removal are
+one-sided interventions: they can only show a null (removing a latent does nothing) or a
+positive (removing it hurts performance). This script performs the complementary
+interventions: writing concept-typical activations (donor values) into events of the
+opposite class (swap), and, for the brightness-associated support latent z_bs (973), a
+dose response (z -> s z) instead of removal. A null under both removal and writing is a
+stronger claim than a null under removal alone; a positive under writing together with a
+null under removal is an asymmetric causal effect.
 
-Thin orchestration over the intervention primitives
-(`patch_latents`, `select_control_groups` from
-`concept_validation/interventions.py`) plus the fidelity-set/donor-level
-bookkeeping needed for two experiment shapes:
-  - "swap" experiments (auxiliary -> clean writing, the clean -> auxiliary mirror, and no-op checks): read from a config's
-    `experiments:` list.
-  - the "scaling" experiment (latent-973 dose response): read from a config's
-    `scaling:` block.
+Thin orchestration over the intervention primitives (`patch_latents`,
+`select_control_groups` from `concept_validation/interventions.py`) plus the fidelity-set
+and donor-level bookkeeping for two experiment shapes:
+  - "swap" experiments (auxiliary -> clean writing, the clean -> auxiliary mirror, and
+    no-op checks), read from the config's `experiments:` list.
+  - the dose-response experiment (z_bs, latent 973), read from the config's `scaling:` block.
+
+Inputs: a YAML config (configs/removal_writing.yaml or
+configs/brightness_support_dose_response.yaml). Outputs: per-experiment CSV/JSON summaries,
+donor_levels.csv, scaling_*.csv/json and metadata.json in the output directory.
 """
 
 from __future__ import annotations
@@ -57,10 +58,10 @@ from nu_foundation_model_sae.splits import effective_window_size, resolve_split
 # ---------------------------------------------------------------------------
 
 def resolve_donor_level(z_dev: np.ndarray, metrics_dev: dict[str, np.ndarray], cuts: dict[str, float], latent: int) -> tuple[float, bool, int]:
-    """Median NONZERO activation of `latent` among `cuts`-masked concept_dev
-    events. Returns (value, defined, n_nonzero); defined=False (value=0.0)
-    when the latent never fires in that class -- callers must decide whether
-    that is expected (e.g. the bright->dim mirror) or a config error."""
+    """Median nonzero activation of `latent` among `cuts`-masked concept_dev events.
+
+    Returns (value, defined, n_nonzero); defined=False (value=0.0) when the latent never
+    fires in that class. Callers must decide whether that is expected or a config error."""
     mask = mask_from_cuts(metrics_dev, cuts)
     vals = z_dev[mask, latent]
     nonzero = vals[vals > 0]
@@ -70,11 +71,11 @@ def resolve_donor_level(z_dev: np.ndarray, metrics_dev: dict[str, np.ndarray], c
 
 
 def density_exclusion_set(z: np.ndarray, firing_rate_threshold: float, top_decile_frac: float) -> set[int]:
-    """Latents excluded from control pools on a pure DENSITY criterion
-    (firing rate or mean-nonzero-activation magnitude), independent of the
-    chms/ams response-SHAPE filter used elsewhere: that filter
-    leaks dense latents (846/142/9/695/88) whose response shape isn't
-    charge-monotonic but whose removal/writing magnitude is still huge."""
+    """Latents excluded from control pools on a pure density criterion.
+
+    A latent is excluded if its firing rate or its mean nonzero activation is high
+    (top decile). This is independent of any response-shape filter, since dense latents
+    can have large removal/writing effects regardless of response shape."""
     firing_rate = (z > 0).mean(axis=0)
     mean_nonzero = np.zeros(z.shape[1], dtype=np.float64)
     for j in range(z.shape[1]):
@@ -211,7 +212,7 @@ def run_swap_experiment(
 
 
 # ---------------------------------------------------------------------------
-# Scaling experiment (latent-973 dose response)
+# Dose-response experiment (z_bs, latent 973)
 # ---------------------------------------------------------------------------
 
 def run_scaling_experiment(
@@ -272,7 +273,7 @@ def run_scaling_experiment(
     write_csv(out_dir / "scaling_per_control.csv", rows)
     write_json(out_dir / "scaling_dose_response.json", {str(s): v for s, v in dose_response.items()})
 
-    # Slope + monotonicity per class, on each side of s=1.
+    # Slope and monotonicity per class, on each side of s=1.
     slope_rows = []
     s_arr = np.asarray(s_values, dtype=np.float64)
     for name in class_masks:
@@ -344,8 +345,8 @@ def main() -> None:
     cache_root = Path(cfg["paths"]["cache_root"])
     data_dir = Path(cfg["paths"]["data_dir"])
 
-    # concept_dev ONLY for donor levels / density stats -- never for causal numbers.
-    print("Loading/collecting concept_dev L8 activations (donor levels only)...")
+    # concept_dev is used only for donor levels and density statistics, never for causal numbers.
+    print("Loading/collecting concept_dev layer-8 activations (donor levels only)...")
     acts_by_layer, _d, _c, _l, metrics_dev, _m = collect_or_load_split(
         model=backbone, data_dir=data_dir, split_name="concept_dev", layers=[layer],
         batch_size=batch_size, device=device, output_root=cache_root, use_cache=bool(cfg["activations"].get("use_cache", True)),
@@ -370,7 +371,7 @@ def main() -> None:
         class_cuts = scaling_cfg["classes"]
         n_controls = int(controls_cfg.get("n", 20))
         exclude_pool = density_excluded | {target_latent}
-        print(f"Control-pool exclusion for scaling target {target_latent}: {len(exclude_pool)} latents excluded.")
+        print(f"Control-pool exclusion for dose-response target {target_latent}: {len(exclude_pool)} latents excluded.")
 
         slope_rows = run_scaling_experiment(
             backbone, head, sae, layer, mu, sigma, fid_x, fid_l, fid_truths, fid_base, fid_aux, z_causal,
@@ -391,13 +392,13 @@ def main() -> None:
                 if not ok:
                     raise SystemExit(
                         f"Sanity anchor failed: s={anchor['s']} {cls_name} observed {observed:.4f} != "
-                        f"expected {expected:.4f} (tol {tol}). Stopping before trusting the rest of the schedule."
+                        f"expected {expected:.4f} (tol {tol}). Stopping before using the rest of the schedule."
                     )
         write_json(out_dir / "metadata.json", {"cfg": cfg, "density_excluded": sorted(density_excluded), "slopes": slope_rows})
         print(json.dumps({"out_dir": str(out_dir), "mode": "scaling"}, indent=2))
         return
 
-    # --- swap-experiment mode (writing experiments + no-op checks) ---
+    # --- swap-experiment mode (writing experiments and no-op checks) ---
     classes = cfg["classes"]
     clean_core_latents = [int(x) for x in cfg.get("clean_core_latents", [])]
     n_controls = int(controls_cfg.get("n", 20))
@@ -451,8 +452,7 @@ def main() -> None:
             elif over_floor:
                 print(
                     f"  ** no-op sanity {name!r} exceeds the {noop_floor}° floor (|Δ|={abs(summary['target_delta_recipient']):.4f}°) "
-                    f"but sanity_hard_criterion=false for this check -- reported as a diagnostic, not treated as a hook/pipeline failure "
-                    f"(this class is expected to fail a naive median-collapse no-op). **"
+                    f"but sanity_hard_criterion=false for this check -- reported as a diagnostic, not treated as a hook/pipeline failure. **"
                 )
             else:
                 print(f"  no-op sanity OK: |Δ|={abs(summary['target_delta_recipient']):.4f}° <= {noop_floor}°")

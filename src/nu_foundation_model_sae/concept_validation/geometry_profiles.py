@@ -4,7 +4,7 @@ Mirrors :mod:`response_profile` (auxiliary/charge axis) for the geometry axis: i
 reuses the same binning and per-bin statistics primitives, then computes geometry
 pattern scores (radial, depth, string-localization) and assigns response-pattern
 labels. As with the auxiliary profiler, these are *response-profiled* descriptors,
-not validated features — a map of how the dictionary tiles detector geometry.
+not validated read-outs — a map of how the dictionary tiles detector geometry.
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ def assign_geometry_pattern_label(row: Dict[str, Any], thresholds: Dict[str, flo
     Each family contributes a candidate ``(strength, label)`` only if its score
     clears the family threshold; the label is the family with the largest strength
     (all scores are Spearman correlations on the same [-1, 1] scale, so magnitudes
-    are comparable). This is deliberately argmax rather than prespecified precedence: the
+    are comparable). This is deliberately argmax rather than a fixed precedence: the
     geometry axes are themselves correlated (outer events concentrate charge on
     fewer strings, so a radial-outer latent also scores on string-localization),
     and the dominant axis is the informative label. All raw scores stay in the CSV.

@@ -1,10 +1,10 @@
 device: auto
 experiment_name: removal_writing_clean_aux
 
-# Writing experiments: auxiliary -> clean (invariance check), clean -> auxiliary
-# (mirror), and no-op checks. SAE: exp=4/k16/L8 CLS, seed1 canonical
-# checkpoint (reference_dictionary). All causal numbers from causal_test only; concept_dev
-# is used ONLY to compute donor activation levels (median nonzero activation
+# Writing (donor-value replacement) experiments: auxiliary -> clean (invariance check),
+# clean -> auxiliary (mirror), and no-op checks. Dictionary: the reference dictionary
+# (expansion 4, k=16, seed 1; layer-8 CLS). All causal numbers come from causal_test only;
+# concept_dev is used only to compute donor activation levels (median nonzero activation
 # of the target latent among donor-class events).
 
 paths:
@@ -27,8 +27,7 @@ causal_ablation:
 controls:
   n: 20
   random_seed: 42
-  # Pure density criterion (not the chms/ams response-shape filter, which
-  # leaks dense latents 846/142/9/695/88 into control pools).
+  # Pure density criterion for the control pools (no response-shape filter).
   density_firing_rate_threshold: 0.30
   density_top_decile_frac: 0.90
 
@@ -41,13 +40,13 @@ classes:
   clean: {f_aux_max: 0.05, q_aux_max: 0.05}
   auxiliary_dominated: {f_aux_min: 0.80, q_aux_min: 0.80}
 
-# Dense clean-core sub-family from the family ablation: 5 latents.
+# Dense clean-core sub-family from the family-level removal (Appendix C.1): 5 latents.
 clean_core_latents: [174, 418, 640, 751, 761]
 
 experiments:
-  # --- no-op checks: write a latent to its OWN class's donor level on
-  # its OWN class -- writing the typical value into typical events should do
-  # essentially nothing. Validates donor-level computation + the write-mode hook.
+  # --- no-op checks: write a latent to its own class's donor level on its own class.
+  # Writing the typical value into typical events should do essentially nothing; this
+  # validates the donor-level computation and the write-mode hook.
   - name: sanity_640_clean_noop
     recipient: clean
     donor: clean

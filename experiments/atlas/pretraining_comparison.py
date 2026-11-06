@@ -2,8 +2,10 @@
 """Representational-presence probes for the pretrained-only PolarBERT checkpoint.
 
 This compares two different model checkpoints: the masked-DOM/charge pretrained
-PolarBERT checkpoint before direction fine-tuning, and the already reported
-fine-tuned checkpoint references. It is not an ablation of the fine-tuned model.
+PolarBERT checkpoint before direction fine-tuning, and the fine-tuned
+checkpoint references. It is not a removal experiment on the fine-tuned model.
+Inputs: config YAML, pretrained-only checkpoint, concept_dev / concept_test
+activations. Outputs: probe tables and a Markdown summary.
 
 The pretrained checkpoint was trained with a final LayerNorm over the last
 transformer-block output. The current FlashTransformer class does not own that
@@ -54,9 +56,9 @@ DEFAULT_OUTPUT_DIR = Path("${NFM_ARTIFACT_ROOT}/reproduced/atlas/pretraining_com
 FINE_TUNED_CACHE_DEV = Path("${NFM_ARTIFACT_ROOT}/activations/layer8_concept_dev.pt")
 FINE_TUNED_CACHE_TEST = Path("${NFM_ARTIFACT_ROOT}/activations/layer8_concept_test.pt")
 
-# Existing reported fine-tuned references from
-# ${NFM_ARTIFACT_ROOT}/atlas/linear_geometry_probe//probe_r2.csv and the
-# clean/readout + auxiliary headline SAE-latent validation reports.
+# Fine-tuned reference values: linear-probe R^2 from
+# ${NFM_ARTIFACT_ROOT}/atlas/linear_geometry_probe/probe_r2.csv and the AUROCs of
+# the clean-event and auxiliary read-out latents from their validation reports.
 FINE_TUNED_EXISTING: Dict[Tuple[str, int, str], float] = {
     ("clean/readout (SAE latent 640, existing)", 8, "auroc"): 0.911,
     ("auxiliary (SAE latent 195, existing)", 8, "auroc"): 0.840,

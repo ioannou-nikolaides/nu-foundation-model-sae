@@ -1,5 +1,5 @@
-# Seed-robustness sweep for the selected SAE config.
-# Each array task runs one seed; the array wrapper overrides `sae.seeds`.
+# Dictionary-seed runs for the selected configuration (expansion 4, k=16; Sec. 2.2, Sec. 3.3).
+# Each run trains one seed; override `sae.seeds` (--seeds) to select it.
 
 device: auto
 
@@ -11,7 +11,7 @@ paths:
   timestamp_subdir: false
 
 activations:
-  # Paper-grade disjoint splits: SAE weights trained on sae_train only,
+  # Disjoint splits: weights trained on sae_train only,
   # reconstruction/fidelity monitored on the disjoint sae_reconstruction_val.
   train_split:     sae_train
   val_split:       sae_reconstruction_val

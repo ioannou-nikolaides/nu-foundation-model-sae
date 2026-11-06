@@ -1,4 +1,4 @@
-"""Cut definitions for concept-isolation experiments."""
+"""Cut definitions for association-step (candidate ranking) experiments."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 SUPPORTED_FIELDS = (
     "f_aux", "q_aux", "n_pulses", "n_aux", "n_non_aux", "total_charge",
     "zenith", "cos_zenith", "abs_cos_zenith", "azimuth", "delta_psi",
-    # morphology features (probe comparison/B class cuts + matching).
+    # morphology features (linear-probe baseline comparison, class cuts and matching).
     "linefit_speed", "linearity", "t_extent", "top5_charge_frac", "z_rms",
     "precut_pass",  # float 0/1; use precut_pass_min: 0.5 to restrict to passing events.
     # Geometry centroids (depth / radial / azimuth-sector class cuts).

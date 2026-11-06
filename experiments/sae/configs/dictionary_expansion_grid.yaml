@@ -1,8 +1,8 @@
-# Expansion x sparsity (k) sweep — select the dictionary expansion factor and k.
+# Expansion and sparsity (k) grid (Table 2): selects the dictionary expansion factor and k.
 #
 # Motivation: a small dictionary can have no dead latents yet still contain
 # high-density latents (firing on a large fraction of events), which may mean it is too
-# small or not sparse enough. This sweep varies ONLY expansion and k; all AuxK hyperparameters,
+# small or not sparse enough. This grid varies ONLY expansion and k; all AuxK hyperparameters,
 # lr, seed, epochs are pinned to the reference-dictionary config (reference_dictionary.yaml)
 # so the comparison is clean.
 #
@@ -15,8 +15,8 @@
 #   - reconstruction (saturated, report-only): val_r2_raw/_norm, fid_recovered
 #   - shrinkage: l2_ratio
 #
-# Grid: 3 expansions x 3 k = 9 runs at layer 8, seed 1. ~4 min/run from cache.
-# Saved models enable a post-hoc concept-AUROC check on the winner.
+# Grid: 3 expansions x 3 k = 9 runs at layer 8, seed 1 (~4 min/run from cache).
+# Saved models allow a post-hoc concept-AUROC check on the selected configuration.
 
 device: auto
 
@@ -44,7 +44,7 @@ sae:
   sae_mode:         batchtopk
   aux_k:            512
   aux_coef:         0.03125
-  dead_steps_threshold: 256       # final-SAE winner; held prespecified
+  dead_steps_threshold: 256       # AuxK hyperparameter selection winner (Table 2)
   encoder_init_decoder: true
 
 training:

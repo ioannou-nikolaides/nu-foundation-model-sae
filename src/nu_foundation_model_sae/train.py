@@ -2,8 +2,8 @@
 
 Notable additions over a vanilla trainer:
 - Adam beta1 is configurable (0.0 default for the sparse-gradient regime; 0.9
-  reproduces the pre-optimization baseline).
-- We track `beta * L_aux / L_main` per epoch so it is immediately visible
+  reproduces the baseline architecture).
+- Tracks `beta * L_aux / L_main` per epoch so it is immediately visible
   whether AuxK is ever dominating the main objective.
 """
 
@@ -41,7 +41,7 @@ def train_topk_sae(
     # beta1=0 (no momentum) suits the sparse gradients of Top-K SAEs: each
     # latent gets a gradient only on the rare step it is selected, and stale
     # first-moment momentum is misleading there. Use beta1=0.9 to reproduce
-    # the pre-optimization baseline.
+    # the baseline architecture.
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=lr, weight_decay=weight_decay, betas=(adam_beta1, 0.999)
     )
@@ -70,7 +70,7 @@ def train_topk_sae(
         mean_mse = epoch_mse / n_batches
         mean_aux = epoch_aux / n_batches
         # beta * L_aux / L_main: 0 means no aux contribution (disabled or no
-        # dead latents). The ratio is the review-relevant "is aux dominating?" signal.
+        # dead latents). The ratio indicates whether aux dominates the main objective.
         aux_main_ratio = (model.aux_coef * mean_aux) / mean_mse if mean_mse > 0 else 0.0
         history["mse"].append(mean_mse)
         history["mean_z"].append(epoch_mean_z / n_batches)

@@ -4,21 +4,21 @@ paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
   data_dir: ${POLARBERT_DATA_DIR}
   sae_checkpoint: ${NFM_ARTIFACT_ROOT}/sae/layer8_seed1.pt
-  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/clean_inverse
+  output_dir: ${NFM_ARTIFACT_ROOT}/reproduced/concept_validation/auxiliary_dominated_vs_clean
   timestamp_subdir: true
 
 activations:
   layer: 8
-  split: concept_dev        # paper-grade disjoint split
+  split: concept_dev        # discovery split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
   random_seed: 123
 
 concept:
-  positive: {name: clean_f05_q05, f_aux_max: 0.05, q_aux_max: 0.05}
-  negative: {name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80, f_aux_min: 0.80, q_aux_min: 0.80}
-  strongly_noisy_f_aux_min: 0.80
+  positive: {name: auxiliary_dominated, f_aux_min: 0.90, q_aux_min: 0.80}
+  negative: {name: clean, f_aux_max: 0.05, q_aux_max: 0.05}
+  strongly_noisy_f_aux_min: 0.90
 
 ranking:
   top_latents: 20

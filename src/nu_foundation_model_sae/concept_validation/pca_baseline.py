@@ -8,11 +8,11 @@ claims are judged. It deliberately mirrors the SAE pipeline's frame and metrics:
     eigendecomposition, so a PCA component and an SAE latent are directly
     comparable directions in the same space.
   * Component scores use the SAE isolation metrics (AUROC, top-1% enrichment,
-    matched-control AUROC) via the exact functions in ``run_isolation`` so the
-    numbers are apples-to-apples with the reported SAE latents.
-  * Ablation removes a single component's contribution in the normalized frame
+    matched-control AUROC) via the same functions used for the SAE association step, so the
+    numbers are directly comparable with the reported SAE latents.
+  * Removal takes out a single component's contribution in the normalized frame
     (``x - s_j v_j``) and re-injects it at the same hook site the SAE causal
-    pipeline patches, so ``Δ angular error`` is measured identically.
+    pipeline writes into, so ``Δ angular error`` is measured identically.
 
 Signs of PCA components are arbitrary; every concept orients each component's
 sign on ``concept_dev`` (positive class scores higher) and freezes that sign for
@@ -39,7 +39,7 @@ class PCAModel:
     ``mean`` is the per-dim mean of the normalized training activations (≈0 by
     construction when ``mu``/``sigma`` come from the same split, kept explicit
     for correctness on other splits); ``mu``/``sigma`` are the normalization used
-    to enter the frame and are needed to un-normalize during ablation.
+    to enter the frame and are needed to un-normalize during removal.
     """
 
     mean: np.ndarray                 # (D,)
@@ -82,8 +82,7 @@ def fit_pca_streaming(
 
     A ``D×D`` gram matrix and a length-``D`` sum are accumulated in chunks (D is
     small, 256), then the covariance is eigendecomposed. This is more stable and
-    memory-light than materializing all normalized activations, per the design
-    note. ``acts_raw`` is the raw CLS activation (N, D); it is normalized with
+    memory-light than materializing all normalized activations. ``acts_raw`` is the raw CLS activation (N, D); it is normalized with
     ``mu``/``sigma`` inside so the PCA frame matches the SAE exactly.
     """
     acts_raw = np.asarray(acts_raw, dtype=np.float64)

@@ -1,22 +1,28 @@
 #!/usr/bin/env python
-"""Error-predictive read-out search: does the SAE contain a latent that
-predicts the frozen direction head's OWN per-event angular error (Delta_psi)?
+"""Error read-out search: does the SAE dictionary contain a latent that
+predicts the frozen direction head's own per-event angular error (Delta_psi)?
 
-Framing: Delta_psi is a model output (opening angle between the
-clean-backbone prediction and truth), not a physics label. Any finding here
-is an "error-predictive read-out", never a "represented concept" in the
-auxiliary-fraction sense used elsewhere.
+Supports the uncertainty-head analysis (Sec. 4.3). Delta_psi is a model
+output (opening angle between the prediction and the truth), not a physics
+label. A latent found here is an error read-out, not a represented concept in
+the auxiliary-fraction sense used elsewhere.
 
-Additional profile: a zenith (cos theta_z) response profile, the one axis of the actual
-regression target not covered by the auxiliary/charge response-profile
+Additionally computes a zenith (cos theta_z) response profile, the one axis of
+the regression target not covered by the auxiliary/charge response profiles.
 
-Thin orchestration over existing primitives: `rank_latents` (isolation),
-`validate_feature_arrays` + `matched_control_rows` (held-out validation with
-a custom 3-scheme control set), `compute_bins`/`profile_1d`/`_spearman`
-(response-profile primitives, reused generically for Delta_psi/zenith rather
-than the f_aux-specific `compute_response_scores`), `ablate_latent` +
-`select_control_latents` (conditional causal step), and the density-based
-control-pool exclusion also used for the removal and writing analyses.
+Inputs: a config (checkpoint, data, SAE checkpoint, PCA model), a zenith
+profile config, and optionally a causal config. Outputs: CSV/JSON files for
+ranking, matched-control validation, baselines, and (conditionally) removal
+tests, written to the configured output directory.
+
+Thin orchestration over existing primitives: `rank_latents` (candidate
+ranking), `validate_feature_arrays` + `matched_control_rows` (held-out
+validation with a custom three-scheme control set), `compute_bins`/
+`profile_1d`/`_spearman` (response-profile primitives, reused generically for
+Delta_psi and zenith rather than the f_aux-specific `compute_response_scores`),
+`ablate_latent` + `select_control_latents` (conditional removal step), and the
+density-based control-pool exclusion shared with the family-level removal and
+writing analyses.
 """
 
 from __future__ import annotations
@@ -62,6 +68,8 @@ from nu_foundation_model_sae.fidelity import (
 from nu_foundation_model_sae.io import load_config, load_polarbert_model
 from nu_foundation_model_sae.splits import effective_window_size, resolve_split
 
+# Paper values used as reproduction checks: z_bc (latent 640) clean-vs-auxiliary-dominated discovery AUROC and
+# the mean baseline angular error of the direction head on causal_test.
 PUBLISHED_640_CLEAN_VS_AUX_DEV_AUROC = 0.913
 PUBLISHED_640_TOLERANCE = 0.01
 PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG = 58.446  # mean baseline error on the full causal_test window
@@ -73,12 +81,12 @@ BASELINE_TOLERANCE_DEG = 1.0
 # ---------------------------------------------------------------------------
 
 def _collect_fidelity_aux_metrics(fid_x: torch.Tensor, fid_l: torch.Tensor) -> dict[str, np.ndarray]:
-    """f_aux/q_aux/n_pulses/total_charge etc, computed with y=None -- this
-    leaves zenith/azimuth/cos_zenith/abs_cos_zenith as NaN placeholders (see
-    `batch_auxiliary_metrics`), which is fine for callers that
-    never need direction but NOT for this script
-    (control schemes, the zenith profile, and the zenith baseline all need real zenith).
-    Callers here must overwrite those four fields via `_fill_direction_metrics`."""
+    """Compute f_aux, q_aux, n_pulses, total_charge, etc. with y=None.
+
+    This leaves zenith/azimuth/cos_zenith/abs_cos_zenith as NaN placeholders
+    (see `batch_auxiliary_metrics`). This script needs real zenith values
+    (control schemes, zenith profile, zenith baseline), so callers must
+    overwrite those four fields via `_fill_direction_metrics`."""
     parts: dict[str, list[np.ndarray]] = {}
     for start in range(0, fid_x.shape[0], 512):
         xb = fid_x[start:start + 512].cpu().numpy()
@@ -89,11 +97,10 @@ def _collect_fidelity_aux_metrics(fid_x: torch.Tensor, fid_l: torch.Tensor) -> d
 
 
 def _fill_direction_metrics(metrics: dict[str, np.ndarray], fid_truths: torch.Tensor) -> None:
-    """Recover zenith/azimuth/cos_zenith/abs_cos_zenith exactly from the
-    truth unit vectors (in place). `fid_truths` was built as
+    """Recover zenith/azimuth/cos_zenith/abs_cos_zenith (in place) from the
+    truth unit vectors. `fid_truths` is built as
     ``[sin(zen)cos(az), sin(zen)sin(az), cos(zen)]`` (fidelity.py), so this
-    is an exact inverse, not an approximation -- avoids needing y=None's
-    placeholder path or changing `collect_fidelity_set`'s return signature."""
+    is an exact inverse."""
     t = fid_truths.cpu().numpy().astype(np.float64)
     cos_zenith = np.clip(t[:, 2], -1.0, 1.0)
     zenith = np.arccos(cos_zenith)
@@ -152,8 +159,9 @@ def print_delta_psi_distribution(name: str, delta_psi: np.ndarray) -> dict[str, 
 
 def profile_scores(z: np.ndarray, values: np.ndarray, var_cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
     """Monotonicity (Spearman bin-center vs mean-activation) and a mid-vs-edge
-    "band/peak" score, generalizing response_profile.py's ips computation to
-    an arbitrary profiled variable (that module hardcodes f_aux/q_aux/charge)."""
+    "band/peak" score, generalizing the response-profile computation to an
+    arbitrary profiled variable (the response-profile module hardcodes
+    f_aux/q_aux/charge)."""
     codes, edges = compute_bins(var_cfg, values)
     n_bins = len(edges) - 1
     prof = profile_1d(z, codes, n_bins)
@@ -169,7 +177,7 @@ def profile_scores(z: np.ndarray, values: np.ndarray, var_cfg: dict[str, Any]) -
 
 
 # ---------------------------------------------------------------------------
-# Baseline probes (logistic probes and PCA baseline)
+# Linear-probe baselines (logistic probes and PCA baseline)
 # ---------------------------------------------------------------------------
 
 def logistic_auroc(x_dev: np.ndarray, y_dev: np.ndarray, x_test: np.ndarray, y_test: np.ndarray, seed: int = 123) -> dict[str, float]:
@@ -204,7 +212,7 @@ def pca_best_component_auroc(model: PCAModel, cls_dev: np.ndarray, cls_test: np.
 
 
 # ---------------------------------------------------------------------------
-# Causal (conditional)
+# Removal test (conditional)
 # ---------------------------------------------------------------------------
 
 def _z_score(target: float, controls: list[float]) -> float:
@@ -274,7 +282,7 @@ def main() -> None:
     parser.add_argument("--device", default=None)
     parser.add_argument("--skip-lineage-sanity", action="store_true",
                         help="Skip the seed-1-specific latent-640 AUROC check so this "
-                             "exact code path can be reused on other SAE seeds/dictionaries. The "
+                             "code path can be reused on other dictionary seeds. The "
                              "backbone baseline check is seed-independent and always runs.")
     args = parser.parse_args()
 
@@ -303,7 +311,7 @@ def main() -> None:
     if head is None:
         raise SystemExit("No directional head found; this run requires the fine-tuned directional head.")
 
-    # --- collect all three splits (Delta_psi, aux metrics, raw CLS, SAE z) ---
+    # Collect all three splits (Delta_psi, auxiliary metrics, raw CLS, SAE z).
     splits: dict[str, dict[str, Any]] = {}
     for split in ("concept_dev", "concept_test", "causal_test"):
         np.random.seed(seed)
@@ -313,35 +321,35 @@ def main() -> None:
     dist_rows = [print_delta_psi_distribution(s, splits[s]["delta_psi"]) for s in splits]
     write_csv(out_dir / "delta_psi_distribution.csv", dist_rows)
 
-    # --- Check 1: reproduce the latent-640 clean-vs-auxiliary AUROC through this code path ---
+    # Check 1: reproduce the z_bc (latent 640) clean-vs-auxiliary-dominated AUROC through this code path.
     z_dev, metrics_dev = splits["concept_dev"]["z"], splits["concept_dev"]["metrics"]
     if args.skip_lineage_sanity:
-        print("\n[check 1] SKIPPED (--skip-lineage-sanity): 640 lineage assert is seed-1-specific; "
-              "running on a different SAE seed/dictionary.")
+        print("\n[check 1] SKIPPED (--skip-lineage-sanity): the latent-640 check is specific to the seed-1 reference dictionary; "
+              "running on a different dictionary.")
     else:
         clean_mask = mask_from_cuts(metrics_dev, {"f_aux_max": 0.05, "q_aux_max": 0.05})
         auxiliary_dominated_mask = mask_from_cuts(metrics_dev, {"f_aux_min": 0.80, "q_aux_min": 0.80})
         binary = clean_mask | auxiliary_dominated_mask
         auroc_640 = auroc_from_scores(clean_mask[binary], z_dev[binary, 640])
         ok1 = abs(auroc_640 - PUBLISHED_640_CLEAN_VS_AUX_DEV_AUROC) <= PUBLISHED_640_TOLERANCE
-        print(f"\n[check 1] 640 clean-vs-strong-aux dev AUROC: observed={auroc_640:.4f} published={PUBLISHED_640_CLEAN_VS_AUX_DEV_AUROC:.3f} ok={ok1}")
+        print(f"\n[check 1] 640 clean-vs-auxiliary-dominated dev AUROC: observed={auroc_640:.4f} paper={PUBLISHED_640_CLEAN_VS_AUX_DEV_AUROC:.3f} ok={ok1}")
         if not ok1:
             raise SystemExit("Check 1 failed: activations/normalization/AUROC path does not reproduce the reported latent-640 number.")
 
-    # --- Check 2: causal_test Delta_psi mean matches the backbone baseline (~58.4 deg) ---
+    # Check 2: causal_test Delta_psi mean matches the backbone baseline (~58.4 deg).
     causal_mean = float(np.mean(splits["causal_test"]["delta_psi"]))
     ok2 = abs(causal_mean - PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG) <= BASELINE_TOLERANCE_DEG
-    print(f"[check 2] causal_test Delta_psi mean: observed={causal_mean:.3f} published={PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG:.3f} ok={ok2}")
+    print(f"[check 2] causal_test Delta_psi mean: observed={causal_mean:.3f} paper={PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG:.3f} ok={ok2}")
     if not ok2:
         raise SystemExit("Check 2 failed: causal_test baseline angular error does not match the backbone baseline; the head or data path differs.")
 
-    # --- C1 contrast: percentiles from concept_dev ONLY ---
+    # High-/low-error contrast: percentiles from concept_dev only.
     contrast_cfg = cfg["contrast"]
     p_hi = float(contrast_cfg.get("high_percentile", 75))
     p_lo = float(contrast_cfg.get("low_percentile", 25))
     p75 = float(np.percentile(splits["concept_dev"]["delta_psi"], p_hi))
     p25 = float(np.percentile(splits["concept_dev"]["delta_psi"], p_lo))
-    print(f"\n=== C1 thresholds (concept_dev only): P{p_hi:.0f}={p75:.3f} deg, P{p_lo:.0f}={p25:.3f} deg ===")
+    print(f"\n=== High/low-error thresholds (concept_dev only): P{p_hi:.0f}={p75:.3f} deg, P{p_lo:.0f}={p25:.3f} deg ===")
     pos_cuts = {"delta_psi_min": p75}
     neg_cuts = {"delta_psi_max": p25}
     pos_name, neg_name = "high_error", "low_error"
@@ -355,7 +363,7 @@ def main() -> None:
         print(f"  {split_name}: high_error(>P{p_hi:.0f})={int(pos_mask.sum())}, low_error(<P{p_lo:.0f})={int(neg_mask.sum())}")
     write_csv(out_dir / "c1_class_counts.csv", count_rows)
 
-    # --- Check 3: delta_psi is never a matching field; percentiles come from dev only (asserted) ---
+    # Check 3: delta_psi is never a matching field; percentiles come from concept_dev only.
     control_specs = {
         "required": ["n_pulses", "total_charge", "zenith"],
         "required_plus_aux": ["n_pulses", "total_charge", "zenith", "f_aux", "q_aux"],
@@ -365,8 +373,8 @@ def main() -> None:
         assert "delta_psi" not in fields, f"Scheme {name!r} must not match on delta_psi (the target variable)."
     print("[check 3] delta_psi absent from all control schemes: OK. Percentiles computed from concept_dev only (see above).")
 
-    # --- Step: isolation on concept_dev ---
-    print("\n=== Isolation (concept_dev) ===")
+    # Candidate ranking on concept_dev.
+    print("\n=== Candidate ranking (concept_dev) ===")
     iso_cfg = {
         "concept_name": "error_predictive",
         "concept": {"positive": {"name": pos_name, **pos_cuts}, "negative": {"name": neg_name, **neg_cuts}, "strongly_noisy_f_aux_min": 0.80},
@@ -386,11 +394,11 @@ def main() -> None:
         print(f"  scheme {name!r}: {n_pairs} matched pairs{underpowered}")
 
     top_candidates = [r for r in iso_rows if r.get("candidate_auxiliary_noise_feature")]
-    print(f"  Control-surviving isolation candidates (dev AUROC>={cfg['isolation']['min_raw_auroc']}, min_ctrl>={cfg['isolation']['min_control_auroc']}): "
+    print(f"  Candidates surviving the matched controls (dev AUROC>={cfg['isolation']['min_raw_auroc']}, min_ctrl>={cfg['isolation']['min_control_auroc']}): "
           f"{[int(r['latent']) for r in top_candidates]}")
 
-    # --- Delta_psi decile profile ---
-    print("\n=== P1: Delta_psi decile profile (concept_dev) ===")
+    # Delta_psi decile profile.
+    print("\n=== Delta_psi decile profile (concept_dev) ===")
     mono_p1, band_p1, _ = profile_scores(splits["concept_dev"]["z"], splits["concept_dev"]["delta_psi"], {"n_bins": 10, "binning": "quantile"})
     p1_rows = [{"latent": j, "delta_psi_monotonic_score": float(mono_p1[j]), "delta_psi_band_score": float(band_p1[j])} for j in range(mono_p1.size)]
     write_csv(out_dir / "profile_delta_psi_deciles.csv", p1_rows)
@@ -398,8 +406,8 @@ def main() -> None:
     top3_p1 = [int(j) for j in order[:3]]
     print(f"  Top-3 by |monotonicity|: {top3_p1} (scores: {[round(float(mono_p1[j]), 3) for j in top3_p1]})")
 
-    # --- zenith (cos theta_z) profile, discovery split only ---
-    print("\n=== P2: zenith profile (concept_dev, rider) ===")
+    # Zenith (cos theta_z) profile, discovery split only.
+    print("\n=== Zenith profile (concept_dev) ===")
     zenith_var_cfg = zcfg["profile"]
     mono_p2, band_p2, _ = profile_scores(splits["concept_dev"]["z"], metrics_dev["cos_zenith"], zenith_var_cfg)
     p2_rows = [{"latent": j, "cos_zenith_monotonic_score": float(mono_p2[j]), "cos_zenith_band_score": float(band_p2[j])} for j in range(mono_p2.size)]
@@ -411,16 +419,16 @@ def main() -> None:
     print(f"  |monotonic|>={mono_thr}: {len(mono_flagged)} latents. Top monotonic-score latents: {mono_flagged[:10]}")
     print(f"  Horizon-localized (band_score>={band_thr}), top candidates: {band_flagged}")
 
-    # --- Watchlist validation on concept_test ---
-    print("\n=== Watchlist validation (concept_test) ===")
-    # Validate the prespecified watchlist UNION the isolation
-    # control-surviving candidates: a watchlist guarantees
-    # prior-motivated latents are checked even if they do not rank highly, but
-    # it must not exclude whatever the isolation step itself surfaced.
+    # Matched-control validation on concept_test.
+    print("\n=== Matched-control validation (concept_test) ===")
+    # Validate the configured named latents together with the ranking
+    # candidates that survived the matched controls: the named latents are
+    # always checked even if they do not rank highly, and the ranking step's
+    # own candidates are never excluded.
     prespecified_watchlist = [int(x) for x in cfg["watchlist"]] + top3_p1
     watchlist = sorted(dict.fromkeys(prespecified_watchlist + [int(r["latent"]) for r in top_candidates]))
-    print(f"  Validating {len(watchlist)} latents: prespecified watchlist {sorted(dict.fromkeys(prespecified_watchlist))} "
-          f"+ isolation candidates {[int(r['latent']) for r in top_candidates]}")
+    print(f"  Validating {len(watchlist)} latents: prespecified named latents {sorted(dict.fromkeys(prespecified_watchlist))} "
+          f"+ ranking candidates {[int(r['latent']) for r in top_candidates]}")
     z_test, metrics_test = splits["concept_test"]["z"], splits["concept_test"]["metrics"]
     pos_test = mask_from_cuts(metrics_test, pos_cuts)
     neg_test = mask_from_cuts(metrics_test, neg_cuts)
@@ -462,7 +470,7 @@ def main() -> None:
             candidate_latents.append(latent)
     write_csv(out_dir / "watchlist_summary.csv", validation_summaries)
 
-    # --- Baselines ---
+    # Linear-probe baselines.
     print("\n=== Baselines (fit concept_dev, AUROC on concept_test) ===")
     pos_dev, neg_dev = mask_from_cuts(metrics_dev, pos_cuts), mask_from_cuts(metrics_dev, neg_cuts)
     binary_dev, binary_test = pos_dev | neg_dev, pos_test | neg_test
@@ -489,13 +497,11 @@ def main() -> None:
     for row in baseline_rows:
         print(f"  {row['baseline']}: dev={row['dev_auroc']:.3f} test={row['test_auroc']:.3f}")
 
-    # --- Conditional causal step ---
+    # Conditional removal step.
     causal_summary_rows: list[dict[str, Any]] = []
-    # Only latents that actually passed held-out validation (all evaluable
-    # control schemes survive AND test AUROC clears the prespecified threshold)
-    # qualify -- an isolation-step (concept_dev-only) candidate that was
-    # never run through the watchlist's held-out check must not be promoted
-    # here just for having appeared in both lists.
+    # Only latents that passed held-out validation (all evaluable control
+    # schemes survive and the test AUROC clears the threshold) qualify; a
+    # concept_dev-only ranking candidate is not promoted on that basis alone.
     all_candidates = sorted(set(candidate_latents))
     if not all_candidates:
         print("\n=== Causal step SKIPPED: no latent survived held-out validation under all evaluable control schemes. ===")
@@ -503,7 +509,7 @@ def main() -> None:
     elif args.causal_config is None:
         print(f"\n=== Causal step SKIPPED: candidates {all_candidates} survived but --causal-config not passed. ===")
     else:
-        print(f"\n=== Causal step: candidates {all_candidates} survived held-out validation -- running single-latent zeroing on causal_test ===")
+        print(f"\n=== Causal step: candidates {all_candidates} survived held-out validation -- running single-latent removal on causal_test ===")
         ccfg = load_config(args.causal_config)
         causal_cfg = ccfg["causal_ablation"]
         fid_x, fid_l = splits["causal_test"]["fid_x"], splits["causal_test"]["fid_l"]

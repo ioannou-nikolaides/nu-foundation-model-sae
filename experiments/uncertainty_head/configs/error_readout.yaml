@@ -2,10 +2,10 @@ device: auto
 experiment_name: error_predictive
 
 # Does the SAE dictionary contain a latent that predicts the frozen direction
-# head's OWN per-event angular error (Delta_psi)? Delta_psi is a model
-# output, not a physics label -- any finding here is an "error-predictive
-# read-out", never a "represented concept" in the f_aux sense. SAE: expansion 4,
-# reference dictionary, seed 1.
+# head's own per-event angular error (Delta_psi)? Delta_psi is a model
+# output, not a physics label; a finding here is an error read-out, not a
+# represented concept in the f_aux sense. Dictionary: the reference
+# dictionary (expansion 4, k=16, seed 1).
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -31,4 +31,4 @@ isolation:
   min_control_auroc: 0.65
   min_top1_enrichment: 3.0
 
-watchlist: [640, 195, 973, 946]
+watchlist: [640, 195, 973, 946]  # named latents that are always validated

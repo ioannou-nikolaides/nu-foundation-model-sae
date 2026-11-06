@@ -1,7 +1,7 @@
 """Configuration loading, checkpoint utilities, and PolarBERT model loading.
 
-`load_config` reads a YAML and expands ``${ENV_VAR}`` references so cluster
-paths can come from `concurrent/env.sh` rather than be baked into the config files.
+`load_config` reads a YAML and expands ``${ENV_VAR}`` references so data and
+checkpoint paths can come from the environment rather than be baked into the config files.
 """
 
 from __future__ import annotations

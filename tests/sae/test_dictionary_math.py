@@ -1,6 +1,6 @@
-"""Unit tests for the review-critical invariants of TopKSparseAutoencoder.
+"""Unit tests for the core invariants of TopKSparseAutoencoder.
 
-These check exactly the things listed in the AuxK review:
+These check the following AuxK properties:
 - main path is the only thing in x_hat;
 - z_aux never aliases dead → alive in the activity buffer;
 - AuxK target is the residual, not h;
@@ -28,7 +28,7 @@ def test_main_path_l0_equals_k_per_token_topk():
 
 
 def test_xhat_is_main_path_only():
-    """Sanity: x_hat does not depend on z_aux. We test by toggling AuxK and
+    """Sanity: x_hat does not depend on z_aux. Tested by toggling AuxK and
     verifying eval-mode reconstruction is identical (training-time aux
     affects gradients only, not x_hat)."""
     torch.manual_seed(0)
@@ -60,7 +60,7 @@ def test_dead_mask_selects_only_dead_latents():
     sae.steps_since_active[8:] = 0
     pre = torch.rand(5, 16) + 0.5  # all positive
     residual = torch.randn(5, 8)
-    # Inspect: we can't get z_aux out directly, but we can verify e_hat is in
+    # z_aux is not directly accessible, but the test can verify e_hat is in
     # the span of decoder columns of dead latents only by checking that
     # zeroing those columns reduces |e_hat| to zero.
     sae.train()
@@ -83,7 +83,7 @@ def test_aux_loss_reduces_when_residual_shrinks():
     pre = torch.rand(5, 16) + 0.5
     zero_residual = torch.zeros(5, 8)
     loss = sae._aux_loss(pre, zero_residual)
-    # e_hat is non-trivial but we're comparing to zero target; loss = ||e_hat||^2 / D
+    # e_hat is non-trivial but the target is zero; loss = ||e_hat||^2 / D
     # The key test is that the residual.detach() means gradient won't flow
     # back to whatever made `residual`. We assert finiteness + correctness.
     assert torch.isfinite(loss)
@@ -92,8 +92,8 @@ def test_aux_loss_reduces_when_residual_shrinks():
 # --------------------------------------------- biases excluded from e_hat
 
 def test_e_hat_uses_decoder_weight_only_no_bias():
-    """If we feed a known z_aux directly through F.linear(z, W_dec), we should
-    get the same value the aux loss would compute (no bias added)."""
+    """Feeding a known z_aux directly through F.linear(z, W_dec) should
+    give the same value the aux loss would compute (no bias added)."""
     import torch.nn.functional as F
     sae = _toy()
     sae.decoder.bias.data = torch.ones_like(sae.decoder.bias)  # nonzero bias
@@ -120,7 +120,7 @@ def test_aux_does_not_mark_latents_alive():
     fired = (z > 0).any(dim=0)
     assert (sae.steps_since_active[fired] == 0).all()
     # latents that did NOT fire in main — must still be marked dead-eligible
-    # (counter > 0; we incremented at the start of _update_activity).
+    # (counter > 0; incremented at the start of _update_activity).
     assert (sae.steps_since_active[~fired] > 0).all()
 
 

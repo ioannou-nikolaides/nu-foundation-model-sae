@@ -1,15 +1,22 @@
 #!/usr/bin/env python
-"""One-shot bright-clean concept probe on the end-to-end (functionally
-trained) SAE: does a causality-enforcing dictionary change the published
-null verdict?
+"""Bright-clean concept probe on the functionally trained (end-to-end, e2e) dictionary (Appendix C.4).
 
-Thin orchestration over existing primitives -- this file adds only the
-analysis-verdict bookkeeping. Reused verbatim: `rank_latents` (isolation),
-`validate_feature_arrays` + `matched_control_rows` (held-out validation),
-`causal_zero_latent` (single-latent zeroing with the density-based control
-exclusion, from `compare_error_readouts.py`), `density_exclusion_set` (from
-`removal_writing_dose.py`), and the generic `profile_scores`-style monotonicity
-primitives (from `response_profile.py`).
+Question: does a dictionary trained for the head's output change the null result for a causal
+bright-clean read-out? The script ranks latents for clean vs auxiliary-dominated events and for
+bright-clean vs dim-clean events on concept_dev, validates the top control-surviving candidate on
+concept_test, and removes single latents on causal_test against density-excluded, firing-rate-matched
+controls. It also records the f_aux landscape (counts of latents whose mean activation is
+monotonic in f_aux) and writes a verdict (A: causal analog exists; B: no validated analog or
+collapsed landscape; C: validated analog that is not causal).
+
+Thin orchestration over existing primitives: `rank_latents` (association step),
+`validate_feature_arrays` + `matched_control_rows` (matched-control validation),
+`causal_zero_latent` (single-latent removal, from `experiments/uncertainty_head/compare_error_readouts.py`),
+`density_exclusion_set` (from `experiments/direction_head/removal_writing_dose.py`) and the
+monotonicity primitives of `response_profile`.
+
+Inputs: config, functionally trained checkpoint, reference-dictionary checkpoint.
+Outputs: isolation/, validation/ and causal/ tables, f_aux_landscape.csv, verdict.json, metadata.json.
 """
 
 from __future__ import annotations
@@ -49,7 +56,7 @@ PUBLISHED_640_TOLERANCE = 0.01
 ANALOG_AUROC_BAR = 0.80
 PARTIAL_AUROC_LO = 0.70
 ENERGY_BRIGHT_THRESHOLD = float(os.environ.get("ENERGY_BRIGHT_THRESHOLD", 160.0))
-ENERGY_DIM_THRESHOLD = 122.1636962890625  # the corresponding analysis final (adjusted) threshold
+ENERGY_DIM_THRESHOLD = 122.1636962890625  # dim-clean Q_tot upper threshold (p.e.) after adjustment
 
 
 def _collect_fidelity_aux_metrics(fid_x: torch.Tensor, fid_l: torch.Tensor) -> dict[str, np.ndarray]:
@@ -109,7 +116,7 @@ def validate_and_report(z_test, metrics_test, latent, pos_cuts, neg_cuts, pos_na
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--functionally_trained-checkpoint", type=Path, required=True)
+    parser.add_argument("--functionally-trained-checkpoint", type=Path, required=True)
     parser.add_argument("--canonical-checkpoint", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--device", default=None)
@@ -147,7 +154,7 @@ def main() -> None:
         )
         splits[split] = {"cls_raw": acts[layer].float(), "metrics": aux_metrics}
 
-    # --- Sanity check 2: reproduce the canonical activation SAE's 640 dev AUROC through this code path ---
+    # --- Sanity check: reproduce the reference dictionary's z_bc (640) discovery AUROC through this code path ---
     sae_canon, mu_canon, sigma_canon, _ = load_sae(args.canonical_checkpoint, device)
     z_dev_canon = encode_sae(sae_canon, splits["concept_dev"]["cls_raw"], mu_canon, sigma_canon, device, batch_size)
     metrics_dev = splits["concept_dev"]["metrics"]
@@ -156,21 +163,21 @@ def main() -> None:
     binary = clean_mask | auxiliary_dominated_mask
     auroc_640 = auroc_from_scores(clean_mask[binary], z_dev_canon[binary, 640])
     ok2 = abs(auroc_640 - PUBLISHED_640_DEV_AUROC) <= PUBLISHED_640_TOLERANCE
-    print(f"[sanity 2] canonical 640 clean-vs-aux dev AUROC: observed={auroc_640:.4f} published={PUBLISHED_640_DEV_AUROC:.3f} ok={ok2}")
+    print(f"[sanity 2] reference z_bc (640) clean-vs-aux discovery AUROC: observed={auroc_640:.4f} paper={PUBLISHED_640_DEV_AUROC:.3f} ok={ok2}")
     if not ok2:
-        raise SystemExit("Sanity 2 failed: shared evaluation code does not reproduce the canonical 640 number.")
+        raise SystemExit("Sanity check failed: shared evaluation code does not reproduce the reference z_bc (640) AUROC.")
 
-    # --- Load functionally_trained SAE and encode all splits ---
-    sae_functionally_trained, mu_functionally_trained, sigma_functionally_trained, ckpt_functionally_trained = load_sae(args.functionally_preserving_checkpoint, device)
-    print(f"functionally_trained SAE loaded: {ckpt_functionally_trained.get('row', {}).get('objective')}")
+    # --- Load the functionally trained dictionary and encode all splits ---
+    sae_functionally_trained, mu_functionally_trained, sigma_functionally_trained, ckpt_functionally_trained = load_sae(args.functionally_trained_checkpoint, device)
+    print(f"functionally trained dictionary loaded: {ckpt_functionally_trained.get('row', {}).get('objective')}")
     z_dev = encode_sae(sae_functionally_trained, splits["concept_dev"]["cls_raw"], mu_functionally_trained, sigma_functionally_trained, device, batch_size)
     z_test = encode_sae(sae_functionally_trained, splits["concept_test"]["cls_raw"], mu_functionally_trained, sigma_functionally_trained, device, batch_size)
     metrics_test = splits["concept_test"]["metrics"]
 
-    # --- Contrast 1: clean-vs-strong-aux ---
+    # --- Contrast 1: clean vs auxiliary-dominated ---
     c1_pos, c1_neg = {"f_aux_max": 0.05, "q_aux_max": 0.05}, {"f_aux_min": 0.80, "q_aux_min": 0.80}
     c1_specs = {"required": ["n_pulses", "total_charge", "zenith"], "n_non_aux": ["n_non_aux"], "size_charge": ["n_pulses", "total_charge"], "size_charge_zenith": ["n_pulses", "total_charge", "zenith"]}
-    print("\n=== Contrast 1: clean-vs-strong-aux (concept_dev isolation) ===")
+    print("\n=== Contrast 1: clean vs auxiliary-dominated (concept_dev isolation) ===")
     c1_rows, c1_controls = rank_latents(z_dev, metrics_dev, isolation_cfg("clean_functionally_trained", c1_pos, c1_neg, "clean", "auxiliary_dominated", c1_specs))
     write_csv(out_dir / "isolation" / "clean_latent_rankings.csv", c1_rows)
     write_csv(out_dir / "isolation" / "clean_matched_controls.csv", c1_controls)
@@ -180,15 +187,15 @@ def main() -> None:
         top = c1_rows[0]
         print(f"  Top latent overall: {int(top['latent'])} dev AUROC={float(top['auroc']):.3f} min_ctrl={float(top['min_control_auroc']):.3f} survives={top['survives_controls']}")
 
-    # --- f_aux landscape (cheapest discriminator between analysises) ---
+    # --- f_aux landscape (cheap discriminator between the verdict cases) ---
     clean_mono, aux_mono, ams = f_aux_landscape_counts(z_dev, metrics_dev)
     print(f"\n=== f_aux landscape (concept_dev): clean-monotonic={clean_mono}, aux-monotonic={aux_mono} (of {z_dev.shape[1]}) ===")
     write_csv(out_dir / "f_aux_landscape.csv", [{"latent": j, "aux_monotonic_score": float(v)} for j, v in enumerate(ams)])
 
-    # --- Contrast 2: energy-within-clean ---
+    # --- Contrast 2: brightness within clean events (bright-clean vs dim-clean) ---
     pos_class = resolve_class_thresholds(metrics_dev, metrics_test, {"f_aux_max": 0.05, "q_aux_max": 0.05}, "min", ENERGY_BRIGHT_THRESHOLD, 80.0, 500, 300, "clean_bright")
     neg_class = resolve_class_thresholds(metrics_dev, metrics_test, {"f_aux_max": 0.05, "q_aux_max": 0.05}, "max", 68.0, 20.0, 500, 300, "clean_dim")
-    print(f"\n=== Contrast 2: energy-within-clean (concept_dev isolation) ===")
+    print(f"\n=== Contrast 2: bright-clean vs dim-clean (concept_dev isolation) ===")
     print(f"  clean_bright threshold={pos_class['final_threshold']:.2f} (adjusted={pos_class['adjusted']}) n_dev={pos_class['n_dev']}")
     print(f"  clean_dim threshold={neg_class['final_threshold']:.2f} (adjusted={neg_class['adjusted']}) n_dev={neg_class['n_dev']}")
     c2_specs = {"required": ["n_pulses", "zenith"], "required_plus_aux": ["n_pulses", "zenith", "f_aux", "q_aux"], "required_plus_azimuth": ["n_pulses", "zenith", "azimuth"]}
@@ -198,8 +205,8 @@ def main() -> None:
     c2_candidates = [r for r in c2_rows if r.get("candidate_auxiliary_noise_feature")]
     print(f"  Control-surviving candidates: {[int(r['latent']) for r in c2_candidates]}")
 
-    # --- Held-out validation for the top control-surviving candidate per contrast ---
-    print("\n=== Held-out validation (concept_test) ===")
+    # --- Validation-split check for the top control-surviving candidate per contrast ---
+    print("\n=== Validation split (concept_test) ===")
     validation_summaries: dict[str, dict[str, Any]] = {}
     for name, candidates, pos_cuts, neg_cuts, pos_name, neg_name, specs in (
         ("clean", c1_candidates, c1_pos, c1_neg, "clean", "auxiliary_dominated", c1_specs),
@@ -224,8 +231,8 @@ def main() -> None:
         print(f"  {name}: latent {latent} dev={dev_auroc:.3f} test={result['test_auroc']:.3f} min_ctrl={result['min_control_auroc']:.3f} all_survive={result['all_evaluable_schemes_survive']} -> {status}")
     write_json(out_dir / "validation_summary.json", validation_summaries)
 
-    # --- Causal ablation on causal_test ---
-    print("\n=== Causal ablation (causal_test) ===")
+    # --- Causal removal on causal_test ---
+    print("\n=== Causal removal (causal_test) ===")
     c_start, c_end = resolve_split("causal_test")
     n_fid = effective_window_size(c_start, c_end, batch_size)
     np.random.seed(seed)
@@ -260,29 +267,29 @@ def main() -> None:
               f"Δ+={summary['target_delta_positive']:.4f} z={summary['z_positive_vs_controls']:.2f} -> {summary['status']}")
     write_csv(out_dir / "causal" / "causal_summary.csv", causal_summaries)
 
-    # --- Analysis verdict ---
+    # --- Verdict (A / B / C, see module docstring) ---
     analog_status = validation_summaries["clean"]["status"]
     analog_causal = next((s for s in causal_summaries if s.get("is_top_analog")), None)
     if analog_status == "no_candidate" or clean_mono < 30:
         analysis = "B"
-        rationale = "No control-surviving clean-side analog and/or the f_aux landscape has collapsed (<30 clean-monotonic latents) -- the functionally-trained dictionary discards quality structure."
+        rationale = "No control-surviving clean-side analog and/or the f_aux landscape has collapsed (<30 clean-monotonic latents) -- the functionally trained dictionary discards quality structure."
     elif analog_status in ("analog_exists", "partial") and analog_causal is not None:
         if analog_causal["concept_causal"]:
             analysis = "A"
-            rationale = "An analog exists on concept_test and its single-latent zeroing clears the frozen concept-causal criteria -- the causality-enforcing objective changes the verdict."
+            rationale = "An analog exists on concept_test and its single-latent removal clears the concept-causal criteria -- the function-preserving objective changes the verdict."
         else:
             analysis = "C"
-            rationale = "An analog exists on concept_test (representationally validated) but its causal ablation is still null -- the published null holds even for a functionally-selected dictionary."
+            rationale = "An analog exists on concept_test (representationally validated) but its causal removal is still null -- the null result holds even for a functionally trained dictionary."
     else:
         analysis = "B (deviation: landscape not collapsed but no validated analog)"
-        rationale = "No latent reaches the analog bar on held-out data, though the f_aux landscape did not fully collapse -- reported against analysis B with the deviation stated, not a new analysis."
+        rationale = "No latent reaches the analog bar on held-out data, though the f_aux landscape did not fully collapse -- reported as case B with the deviation stated."
 
     verdict = {"analysis": analysis, "rationale": rationale, "clean_monotonic_count": clean_mono, "aux_monotonic_count": aux_mono,
                "analog_status": analog_status, "analog_latent": top_analog, "analog_causal_summary": analog_causal}
     write_json(out_dir / "verdict.json", verdict)
-    print(f"\n=== VERDICT: analysis {analysis} ===\n{rationale}")
+    print(f"\n=== VERDICT: case {analysis} ===\n{rationale}")
 
-    write_json(out_dir / "metadata.json", {"cfg": cfg, "functionally_preserving_checkpoint": str(args.functionally_preserving_checkpoint), "canonical_checkpoint": str(args.canonical_checkpoint)})
+    write_json(out_dir / "metadata.json", {"cfg": cfg, "functionally_preserving_checkpoint": str(args.functionally_trained_checkpoint), "canonical_checkpoint": str(args.canonical_checkpoint)})
     print(json.dumps({"out_dir": str(out_dir), "analysis": analysis}, indent=2))
 
 

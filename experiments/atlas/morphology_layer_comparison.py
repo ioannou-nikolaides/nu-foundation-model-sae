@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Shared criteria for the morphology, zenith and ice-depth analyses.
+"""Shared viability checks for the morphology, zenith and detector-depth analyses (Appendix B.4).
 
 Computes the per-event morphology + geometry + auxiliary features on `concept_dev`
 and evaluates two viability criteria before the downstream analyses run:
@@ -10,20 +10,22 @@ and evaluates two viability criteria before the downstream analyses run:
       If the strict consensus fails, relax once to a fixed rule
       ("primary proxy in extreme quintile AND secondary proxy not in the opposite
       quintile", primary = linefit_speed, secondary = linearity). If still short,
-      the morphology probe comparison is skipped (reported; the zenith contrasts then run without morphology controls).
+      the morphology probe comparison is skipped (reported; the zenith contrasts then run
+      without morphology controls).
 
   Criterion 2 (dust-layer visibility): on `concept_dev` compact events, profile mean
       total_charge vs z_c in 25 m bins at matched n_pulses (and, with `--mode
-      deltapsi`, median Delta_psi vs z_c). Fit a smooth low-order trend EXCLUDING
-      the published dust band and test for a LOCALIZED charge deficit in-band with
+      deltapsi`, median Delta_psi vs z_c). Fit a smooth low-order trend excluding
+      the SPICE dust band and test for a localized charge deficit in-band with
       a bootstrap CI. If no localized attenuation is visible near the SPICE main
-      dust layer, the ice-depth analysis is skipped (a data-level null is itself the result).
+      dust layer, the detector-depth analysis is skipped (a data-level null is itself
+      a result).
 
 Two run modes so the work parallelizes across CPU and GPU:
   --mode features   (CPU, no backbone): all features, criterion 1, precut fractions, the
-                    charge-vs-z_c side of criterion 2, and the FROZEN class thresholds
-                    (`thresholds.json`) the tracks consume. This is the cheap
-                    blocking criterion.
+                    charge-vs-z_c side of criterion 2, and the class thresholds
+                    (`thresholds.json`) consumed by the downstream analyses. This is the
+                    cheap gating step.
   --mode deltapsi   (GPU): a single backbone+head pass via `collect_fidelity_set`
                     to add Delta_psi and the Delta_psi-vs-z_c side of criterion 2. Fully
                     self-contained (recomputes features from its own fid_x), so it
@@ -41,7 +43,7 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-# Hard criterion: synthetic-physics unit tests must pass before anything else.
+# Synthetic-physics unit tests must pass before anything else.
 from tests.atlas.test_morphology_probes import run_all_criterions
 from nu_foundation_model_sae.concept_validation.geometry import (
     DetectorGeometry, batch_geometry_metrics,
@@ -55,15 +57,16 @@ from nu_foundation_model_sae.io import load_config
 from nu_foundation_model_sae.splits import effective_window_size, resolve_split
 from polarbert.icecube_dataset import IceCubeDataset
 
-# Primary/secondary morphology proxy for the relaxation rule of criterion 1: linefit_speed is primary (it is THE variable of the two-population test),
-# linearity is the corroborating secondary shape proxy.
+# Primary/secondary morphology proxy for the relaxation rule of criterion 1: linefit_speed is
+# primary (the variable of the two-population test); linearity is the corroborating secondary
+# shape proxy.
 PRIMARY_PROXY = "linefit_speed"
 SECONDARY_PROXY = "linearity"
 
-# Published SPICE main dust layer in DETECTOR z coordinates (m). IceCube z=0 sits
+# SPICE main dust layer in detector z coordinates (m). IceCube z=0 sits
 # at ~1948 m depth; the dominant dust layer at ~2000-2100 m depth maps to roughly
 # z in [-150, -30] m (Aartsen et al. 2013, SPICE-Mie scattering profile). Used to
-# LOCATE the band for the overlay/exclusion window only; the attenuation itself is
+# locate the band for the overlay/exclusion window only; the attenuation itself is
 # measured from the data dip vs the smooth out-of-band trend.
 DEFAULT_DUST_BAND = (-150.0, -30.0)
 
@@ -118,18 +121,18 @@ def _gmm_bic_1v2(values: np.ndarray, seed: int) -> Dict[str, float]:
 def _class_counts(v: np.ndarray, L: np.ndarray, v_hi: float, v_lo: float,
                   L_hi: float, L_lo: float) -> Dict[str, np.ndarray]:
     return {
-        "eloncriteriond_strict": (v >= v_hi) & (L >= L_hi),
+        "elongated_strict": (v >= v_hi) & (L >= L_hi),
         "compact_strict": (v <= v_lo) & (L <= L_lo),
         # Relaxed: primary in extreme quintile AND secondary not
         # in the opposite quintile.
-        "eloncriteriond_relaxed": (v >= v_hi) & ~(L <= L_lo),
+        "elongated_relaxed": (v >= v_hi) & ~(L <= L_lo),
         "compact_relaxed": (v <= v_lo) & ~(L >= L_hi),
     }
 
 
 def _thresholds_and_scheme(feat: Dict[str, np.ndarray], p_hi: float, p_lo: float,
                            min_class_events: int) -> Dict[str, Any]:
-    """Frozen |v|/L percentile thresholds + the class scheme
+    """|v|/L percentile thresholds and the class scheme
     (strict -> relaxed -> none), shared by criterion 1 and the criterion-2 compact-class mask so
     they never diverge."""
     passed = feat["precut_pass"].astype(bool)
@@ -140,8 +143,8 @@ def _thresholds_and_scheme(feat: Dict[str, np.ndarray], p_hi: float, p_lo: float
     L_hi, L_lo = float(np.quantile(LL, p_hi)), float(np.quantile(LL, p_lo))
     counts = _class_counts(vv, LL, v_hi, v_lo, L_hi, L_lo)
     n = {k: int(m.sum()) for k, m in counts.items()}
-    strict_ok = n["eloncriteriond_strict"] >= min_class_events and n["compact_strict"] >= min_class_events
-    relaxed_ok = n["eloncriteriond_relaxed"] >= min_class_events and n["compact_relaxed"] >= min_class_events
+    strict_ok = n["elongated_strict"] >= min_class_events and n["compact_strict"] >= min_class_events
+    relaxed_ok = n["elongated_relaxed"] >= min_class_events and n["compact_relaxed"] >= min_class_events
     scheme = "strict" if strict_ok else ("relaxed" if relaxed_ok else "none")
     return {"v_hi": v_hi, "v_lo": v_lo, "L_hi": L_hi, "L_lo": L_lo, "counts": n,
             "strict_ok": strict_ok, "relaxed_ok": relaxed_ok, "scheme": scheme,
@@ -181,7 +184,7 @@ def criterion_g1(feat: Dict[str, np.ndarray], out_dir: Path, seed: int,
     }
     write_json(out_dir / "g1_summary.json", summary)
     print(f"[morphology viability] precut pass {summary['precut_pass_fraction']:.3f}; two_pop={gmm['two_population']} "
-          f"(dBIC={gmm['bic_delta_2_minus_1']:.1f}); strict n_elong={n['eloncriteriond_strict']} "
+          f"(dBIC={gmm['bic_delta_2_minus_1']:.1f}); strict n_elong={n['elongated_strict']} "
           f"n_compact={n['compact_strict']}; scheme={scheme}; probe comparison -> {track_a}")
     return summary
 
@@ -215,7 +218,7 @@ def _n_pulses_matched_profile(z: np.ndarray, value: np.ndarray, n_pulses: np.nda
 
 def _localized_deficit(centers: np.ndarray, profile: np.ndarray, count: np.ndarray,
                        band: tuple, poly_deg: int = 3) -> Dict[str, float]:
-    """Fit a smooth polynomial to `profile(z)` EXCLUDING the band, then measure the
+    """Fit a smooth polynomial to `profile(z)` excluding the band, then measure the
     in-band deviation (count-weighted). Negative = charge deficit (attenuation)."""
     ok = np.isfinite(profile) & (count > 0)
     in_band = (centers >= band[0]) & (centers <= band[1])
@@ -272,7 +275,7 @@ def criterion_g2(feat: Dict[str, np.ndarray], out_dir: Path, compact_mask: np.nd
     boots = np.asarray(boots)[np.isfinite(boots)]
     ci_lo = float(np.quantile(boots, 0.025)) if boots.size else float("nan")
     ci_hi = float(np.quantile(boots, 0.975)) if boots.size else float("nan")
-    # Visible = a localized DEFICIT (charge below trend) whose 95% CI excludes 0.
+    # Visible = a localized deficit (charge below trend) whose 95% CI excludes 0.
     visible = bool(np.isfinite(deficit["in_band_deviation"]) and deficit["in_band_deviation"] < 0 and ci_hi < 0)
 
     summary = {
@@ -365,11 +368,11 @@ def main() -> None:
     parser.add_argument("--device", default=None)
     args = parser.parse_args()
 
-    print("[criterion] running morphology hard-criterion unit tests...")
+    print("[criterion] running morphology unit tests...")
     try:
         run_all_criterions()
     except AssertionError as exc:
-        raise SystemExit(f"Morphology unit criterion FAILED: {exc}")
+        raise SystemExit(f"Morphology unit tests FAILED: {exc}")
     print("[criterion] unit tests passed.")
 
     cfg = load_config(args.config)
@@ -404,7 +407,7 @@ def main() -> None:
         cm = _compact_mask_from_features(feat, p_hi, p_lo, min_class, z_rms_fallback)
         g2 = criterion_g2(feat, out_dir, cm["mask"], band, bin_width, seed, n_boot,
                      has_delta_psi=False, compact_scheme=cm["scheme"])
-        # Freeze thresholds the tracks consume.
+        # Write the thresholds consumed by the downstream analyses.
         write_json(out_dir / "thresholds.json", {
             "split": args.split, "precut": {"min_hit_doms": min_doms, "min_hit_strings": min_strings},
             "p_high": p_hi, "p_low": p_lo,

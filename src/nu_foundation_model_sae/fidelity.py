@@ -3,13 +3,13 @@
 Given an SAE at residual-stack ``layer`` (1..num_blocks), the metric:
   1. Builds a ``DirectionalHead`` from the same checkpoint so the head's
      ``fc1/fc2`` weights are loaded onto the same backbone used for collection.
-  2. Collects a held-out set of events with their unpatched head predictions.
+  2. Collects a held-out set of events with their unmodified head predictions.
   3. Registers a *replacement* forward hook on block ``layer - 1`` that swaps
      the CLS token's residual with the SAE reconstruction (raw units), runs
-     the head forward, and compares the patched direction to the baseline.
+     the head forward, and compares the resulting direction to the baseline.
 
-Reports the angular error (deg) for the SAE patch and for a reference
-mean-ablation, plus ``fid_recovered = 1 - sae_err / mean_err``.
+Reports the angular error (deg) for the SAE reconstruction and for a reference
+mean-replacement, plus ``fid_recovered = 1 - sae_err / mean_err``.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def collect_fidelity_set(
     start: int = 0,
     end: Optional[int] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Collect held-out events with their unpatched direction predictions.
+    """Collect held-out events with their unmodified direction predictions.
 
     Events are confined to ``[start, end)``. When the window holds fewer than
     ``n_events`` events the loop stops after one full pass rather than wrapping
@@ -123,11 +123,11 @@ def fidelity_metrics(
     device: torch.device,
     batch_size: int = 256,
 ) -> Dict[str, float]:
-    """Patch the SAE's reconstruction into the residual stream at ``layer``
+    """Write the SAE's reconstruction into the residual stream at ``layer``
     and measure the resulting Δ angular error of the head's direction output.
 
-    Compares to a mean-ablation reference, returning the SAE patch error, the
-    mean-ablation error, and ``fid_recovered = 1 - sae / mean``.
+    Compares to a mean-replacement reference, returning the SAE reconstruction error, the
+    mean-replacement error, and ``fid_recovered = 1 - sae / mean``.
     """
     sae.eval()
     block = backbone.transformer_blocks[layer - 1]
@@ -140,7 +140,7 @@ def fidelity_metrics(
             z = sae.encode((cls - mu_d) / sigma_d)
             recon = sae.decoder(z) + sae.pre_bias
             new_cls = recon * sigma_d + mu_d
-        else:  # mean ablation
+        else:  # mean replacement
             new_cls = mu_d.expand_as(cls)
         out = out.clone()
         out[:, 0, :] = new_cls

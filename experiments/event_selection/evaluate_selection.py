@@ -1,27 +1,27 @@
 #!/usr/bin/env python
-"""Quality-cut demo: angular resolution vs. selection efficiency.
+"""Event selection and calibration: angular resolution vs. selection efficiency (Sec. 4.4).
 
-Use the read-outs examined
-throughout the paper as EVENT SELECTION variables and produce the
-resolution-vs-efficiency curve an analyzer would actually read. In the error-predictive analysis, no single SAE latent qualifies as a
-validated error read-out, so this compares three tiers on equal footing:
+Uses the read-outs examined throughout the paper as event-selection variables and produces the
+resolution-vs-efficiency curve an analyst would read. Because no single SAE latent qualifies as a
+validated error read-out (Sec. 4.3), three tiers are compared on equal footing:
 
-  Panel A -- simple physics observables (total_charge, n_pulses, f_aux, q_aux)
-  Panel B -- representation-derived scores (latent 640; PC10 and the B3 PCA
-             component as linear baselines; the B4/B2/B1 logistic probes as
-             distributed baselines)
+  Panel A: simple physics observables (total_charge, n_pulses, f_aux, q_aux)
+  Panel B: representation-derived scores (z_bc (640); PC10 and a second PCA component (index 2)
+           as linear baselines; logistic probes on the confound observables (B4), the SAE latents
+           (B2) and the CLS embedding (B1) as distributed baselines)
 
-Monte-Carlo-only proof of mechanism -- an illustration of the
-analysis pattern, not a measurement. This run introduces NO new concept
-validation and NO new causal claims; it only re-scores events with
-already-established read-outs and already-fit (here, refit-for-scoring-only)
-probes.
+Monte-Carlo-only proof of mechanism: an illustration of the analysis pattern, not a measurement.
+The script introduces no new concept validation and no causal claims; it only re-scores events
+with established read-outs and with probes refit for scoring only.
 
-Thin orchestration: reuses `collect_split` from `compare_error_readouts.py`
-verbatim for Delta_psi/CLS/SAE/metrics collection, and the PCA model
-from the PCA baseline. New code is limited to the probe refit-for-full-
-population-scoring, the efficiency-quantile sweep, the random-selection
-band, the bootstrap CIs, and the figures.
+Inputs: config (reference dictionary checkpoint, PCA model, PolarBERT checkpoint and data).
+Outputs: sanity_checks.json, sign_verification.csv, sweep curves, headline table with bootstrap
+CIs on causal_test, and figures.
+
+Thin orchestration: reuses `collect_split` from `experiments/uncertainty_head/compare_error_readouts.py`
+for Delta_psi / CLS / SAE / metrics collection, and the PCA model fit on sae_train. New code is
+limited to the probe refit for full-population scoring, the efficiency-quantile sweep, the
+random-selection band, the bootstrap CIs and the figures.
 """
 
 from __future__ import annotations
@@ -47,14 +47,17 @@ from nu_foundation_model_sae.concept_validation.response_profile import _spearma
 from nu_foundation_model_sae.fidelity import build_directional_head
 from nu_foundation_model_sae.io import load_config, load_polarbert_model
 
+# Reference values from the error read-out analysis (Sec. 4.3), used as reproduction checks.
 PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG = 58.446
 BASELINE_TOLERANCE_DEG = 1.0
 PUBLISHED_PROBE_AUROCS = {"B1_cls_256d": 0.925, "B2_sae_1024d": 0.921, "B4_confounds_5d": 0.787}
 PROBE_AUROC_TOLERANCE = 0.005
 EFFICIENCY_GRID = [round(5.0 + 2.5 * i, 1) for i in range(int((100.0 - 5.0) / 2.5) + 1)]  # 5.0..100.0 step 2.5
 HEADLINE_EFFICIENCIES = [20.0, 50.0, 80.0]
-PC10_INDEX, PC10_SIGN = 10, -1.0   # pca_component_rankings_clean_readout.csv, an earlier run
-B3_INDEX, B3_SIGN = 2, 1.0         # error_predictive.md B3
+# PC10: PCA component with 0-based index 10 (sign -1), the quality-axis baseline.
+PC10_INDEX, PC10_SIGN = 10, -1.0
+# B3: PCA component with 0-based index 2 (sign +1), the PCA baseline for the error read-out.
+B3_INDEX, B3_SIGN = 2, 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -70,7 +73,7 @@ def fit_probe(x_dev_binary: np.ndarray, y_dev_binary: np.ndarray, seed: int = 12
 def score_probe(scaler: StandardScaler, clf: LogisticRegression, x: np.ndarray) -> np.ndarray:
     """P(high-error) for every event -- monotone in predicted error, which is
     all a ranking-based cut needs (regressing Delta_psi directly is not
-    required; state this choice, as instructed)."""
+    required)."""
     return clf.predict_proba(scaler.transform(x))[:, 1]
 
 
@@ -212,7 +215,7 @@ def main() -> None:
     if not ok2:
         raise SystemExit("causal_test baseline angular error mismatch -- stop and debug before trusting any curve.")
 
-    # --- C1 contrast (identical protocol to error_predictive.md, concept_dev only) ---
+    # --- High- vs low-error contrast (Delta_psi P75 vs P25, concept_dev only; same protocol as the error read-out analysis) ---
     metrics_dev = splits["concept_dev"]["metrics"]
     p75 = float(np.percentile(splits["concept_dev"]["delta_psi"], 75))
     p25 = float(np.percentile(splits["concept_dev"]["delta_psi"], 25))
@@ -220,7 +223,7 @@ def main() -> None:
     neg_dev = mask_from_cuts(metrics_dev, {"delta_psi_max": p25})
     binary_dev = pos_dev | neg_dev
     y_dev = pos_dev[binary_dev].astype(int)
-    print(f"C1 thresholds (concept_dev only): P75={p75:.3f}, P25={p25:.3f}")
+    print(f"High/low-error thresholds (concept_dev only): P75={p75:.3f}, P25={p25:.3f}")
 
     # --- Fit probes on concept_dev's binary subset (ranking use only; see docstring) ---
     x_cls_dev = splits["concept_dev"]["cls_raw"][binary_dev]
@@ -232,7 +235,7 @@ def main() -> None:
         "B4": fit_probe(x_conf_dev, y_dev),
     }
 
-    # --- Check: reproduce the B1/B2/B4 test AUROCs of the error-predictive analysis ---
+    # --- Check: reproduce the B1/B2/B4 probe test AUROCs of the error read-out analysis ---
     metrics_test = splits["concept_test"]["metrics"]
     pos_test = mask_from_cuts(metrics_test, {"delta_psi_min": p75})
     neg_test = mask_from_cuts(metrics_test, {"delta_psi_max": p25})
@@ -252,20 +255,20 @@ def main() -> None:
         reproduction[name] = {"observed": observed, "published": published, "ok": ok}
         print(f"[check] {name} test AUROC: observed={observed:.4f} published={published:.3f} ok={ok}")
         if not ok:
-            raise SystemExit(f"Check failed: {name} does not reproduce the error-predictive probe protocol.")
+            raise SystemExit(f"Check failed: {name} does not reproduce the error read-out probe protocol.")
     write_json(out_dir / "sanity_checks.json", {"probe_reproduction": reproduction, "causal_test_baseline": {"observed": causal_mean, "published": PUBLISHED_CAUSAL_TEST_BASELINE_ERR_DEG}})
 
     # --- Build all cut variables ---
     variables = build_variables(pca_model=load_pca_model(Path(cfg["paths"]["pca_model"])), splits=splits, probes=probes)
 
     # --- Sign verification on concept_dev (Spearman of unified cut_score vs Delta_psi should anti-correlate) ---
-    # A deadband around zero distinguishes a genuine caching/direction bug
+    # A deadband around zero distinguishes a genuine caching/direction error
     # (which would show up as a substantial, clearly wrong-signed rho -- every
     # real variable here lands at -0.09 to -0.58) from a variable whose true
     # relationship to Delta_psi is just weak/null (e.g. PC10, the quality
-    # axis, is included for continuity with the PCA analysis,
-    # not because it is expected to predict error -- its interpretable
-    # single-latent counterpart 640 already showed only a weak rho=-0.09).
+    # axis, is included as a PCA baseline, not because it is expected
+    # to predict error -- its single-latent counterpart z_bc (640) shows
+    # only a weak rho=-0.09).
     # Only a clear, substantial wrong-sign reading aborts the run.
     SIGN_DEADBAND = 0.02
     print("\n=== Sign verification (concept_dev): unified cut_score should anti-correlate with Delta_psi ===")

@@ -1,7 +1,7 @@
 """Orchestrators for the three experiment kinds.
 
 All three take a single nested ``cfg`` dict (loaded from YAML by the thin CLI
-scripts) and dispatch into the package. Keeping orchestration out of the
+entry points) and dispatch into the package. Keeping orchestration out of the
 scripts makes it trivial to drive the same code from a notebook, a test, or a
 concurrent submission.
 
@@ -161,7 +161,7 @@ def run_grid(cfg: Dict[str, Any]) -> Path:
             checkpoint_kind=cfg.get("checkpoint_kind", "auto"),
         )
         if disjoint:
-            # Paper-grade mode: SAE train and reconstruction-val are DISJOINT
+            # Disjoint mode: SAE train and reconstruction-val are DISJOINT
             # event windows (no random split of a shared pool). Loaded from the
             # per-split activation cache when available.
             (train_acts_by_layer, directions, charges, lengths,
@@ -351,11 +351,11 @@ def run_grid(cfg: Dict[str, Any]) -> Path:
 
 
 def run_ablation(cfg: Dict[str, Any]) -> Path:
-    """2x2x2 factorial over (encoder_init, AuxK, BatchTopK) or AuxK hyperparameter sweep.
+    """2x2x2 factorial over (encoder_init, AuxK, BatchTopK) or AuxK hyperparameter selection (Table 2).
 
     Shares activation collection + fidelity set across configs. The matched-
-    config defaults (layer 8, k=16, exp 2, seed 1) reproduce the ablation that
-    attributes the dead-feature fix.
+    config defaults (layer 8, k=16, expansion 2, seed 1) are the setting at
+    which the dead-latent fixes are compared.
     """
     device = resolve_device(cfg.get("device", "auto"))
     print(f"Device: {device}")
@@ -464,7 +464,7 @@ def run_ablation(cfg: Dict[str, Any]) -> Path:
     else:
         raise ValueError(f"Unknown sweep kind: {sweep_kind}")
 
-    # Optional single-entry selection so a concurrent array can run one config per
+    # Optional single-entry selection so a job array can run one config per
     # task in parallel (entry order is deterministic given the config).
     entry_index = cfg.get("entry_index")
     if entry_index is not None:
@@ -533,7 +533,7 @@ def run_baseline(cfg: Dict[str, Any]) -> Path:
     """Matched A/B baseline: reproduces the old architecture at the selected
     config (per-sample TopK, no AuxK, no encoder-init, Adam beta1=0.9).
 
-    This is just a single-config grid; we route through ``run_grid`` after
+    This is just a single-config grid; it is routed through ``run_grid`` after
     pinning the architectural hyperparameters to their baseline values.
     """
     cfg = json_deepcopy(cfg)

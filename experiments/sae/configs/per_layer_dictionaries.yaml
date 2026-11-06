@@ -1,10 +1,10 @@
-# Per-layer SAE bank: single selected config trained on the full sae_train
+# Per-layer dictionaries: single selected configuration, trained on the full sae_train
 # split, monitored on the disjoint sae_reconstruction_val split, model saved.
 #
-# Config selected by the AuxK hyperparameter sweep on 750k training events: aux_coef=0.03125,
-# dead_steps_threshold=256, aux_k=512. The sweep showed dead_steps=256 is best
-# (0 dead, eff_alive 254, val_r2_raw 0.99310); raising it hurts (8192->7 dead,
-# 16384->125 dead), so the a-priori ~7x rescale was not applied. epochs=150
+# AuxK hyperparameters selected on 750k training events (Table 2): aux_coef=0.03125,
+# dead_steps_threshold=256, aux_k=512. dead_steps=256 is best
+# (0 dead, eff_alive 254, val_r2_raw 0.99310); larger values hurt (8192->7 dead,
+# 16384->125 dead). epochs=150
 # (reconstruction R2 is saturated; each run takes ~4 min from cached activations).
 
 device: auto
@@ -27,14 +27,14 @@ activations:
 sae:
   layers:           [0, 1, 2, 3, 4, 5, 6, 7, 8]   # per-layer SAE bank (override with --layers per array task)
   k_values:         [16]
-  expansion_values: [4.0]   # chosen by the expansion x k sweep;
-                            # seed-robust at expansion 4
+  expansion_values: [4.0]   # chosen by the expansion and sparsity grid (Table 2);
+                            # stable across dictionary seeds
   lr_values:        [3.0e-4]
   seeds:            [1]
   sae_mode:         batchtopk
   aux_k:            512
   aux_coef:         0.03125
-  dead_steps_threshold: 256       # hyperparameter-sweep winner at 750k (best eff_alive & r2)
+  dead_steps_threshold: 256       # AuxK hyperparameter selection winner at 750k (best eff_alive & r2)
   encoder_init_decoder: true
 
 training:

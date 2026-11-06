@@ -1,6 +1,6 @@
-"""Concept-isolation ranking helpers.
+"""Candidate-ranking helpers for the association step.
 
-The current production CLI is `experiments/atlas/validate_readouts.py`.
-This module is reserved for shared isolation APIs as the workflow stabilizes.
+The command-line entry point is `experiments/atlas/validate_readouts.py`.
+This module is reserved for shared association-step APIs.
 """
 

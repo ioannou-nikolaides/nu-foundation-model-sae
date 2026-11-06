@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""Evaluate the expansion x k sweep on concept-independent intrinsic metrics.
+"""Evaluate the expansion and sparsity grid (Table 2) on concept-independent intrinsic metrics.
 
 Reads the single results.csv written by train_dictionary and produces:
   - a ranked markdown comparison table over the 3x3 (expansion, k) grid
   - 3x3 heatmaps of the key intrinsic metrics
-  - a short interpretation flagging the most-specialized / least-redundant config
+  - a short interpretation flagging the most specialized / least redundant configuration
 
 Metric families (all concept-independent; see eval.py):
   reconstruction : val_r2_raw, val_r2_norm, fid_recovered      (saturated -> report only)
@@ -14,7 +14,7 @@ Metric families (all concept-independent; see eval.py):
   shrinkage      : l2_ratio                                    (closer to 1 = less shrinkage)
 
     python -m experiments.sae.report_dictionary_grid \
-        --root $NFM_ARTIFACT_ROOT/reproduced/<sweep output dir>
+        --root $NFM_ARTIFACT_ROOT/reproduced/<grid output dir>
 """
 
 from __future__ import annotations
@@ -22,6 +22,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -52,7 +56,7 @@ def _find_results(root: Path) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--root", type=Path, required=True, help="Sweep output dir.")
+    ap.add_argument("--root", type=Path, required=True, help="Grid output dir.")
     args = ap.parse_args()
 
     csv_path = _find_results(args.root)
@@ -66,7 +70,7 @@ def main() -> None:
     # ---- markdown comparison table ----
     cols = ["expansion", "k", "hidden_dim"] + [m for m, _, _ in METRICS]
     have = [c for c in cols if c in df.columns]
-    lines = ["# Expansion x k Sweep: Intrinsic Metric Comparison", ""]
+    lines = ["# Expansion x k Grid: Intrinsic Metric Comparison", ""]
     lines.append(f"Source: `{csv_path}`")
     lines.append("")
     header = "| " + " | ".join(have) + " |"
@@ -83,11 +87,11 @@ def main() -> None:
         lines.append("| " + " | ".join(vals) + " |")
     lines.append("")
 
-    # reference config (exp=2, k=16) deltas
+    # deltas relative to the expansion=2, k=16 configuration
     ref = df[(df["expansion"] == 2.0) & (df["k"] == 16)]
     if len(ref):
         ref = ref.iloc[0]
-        lines.append("## Change vs current config (expansion=2, k=16)")
+        lines.append("## Change vs expansion=2, k=16")
         lines.append("")
         lines += ["| config | Δdense>10% | Δeff_alive | Δdec_cos_p95 | ΔR²(raw) | Δfid |",
                   "|---|---|---|---|---|---|"]

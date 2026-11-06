@@ -1,5 +1,5 @@
 """Per-event light-morphology & depth-profile features for IceCube SAE concept
-validation (of the morphology / zenith / ice-depth tracks).
+validation (morphology, zenith and ice-depth read-outs; Appendix B.4).
 
 These sit alongside :mod:`geometry` and reuse exactly the same substrate: the
 model sees only ``x[..., :] = [time, charge, auxiliary, sensor_id+1]`` (see
@@ -7,7 +7,7 @@ model sees only ``x[..., :] = [time, charge, auxiliary, sensor_id+1]`` (see
 recovered by ``round(float64(sensor_id+1) - 1)`` looked up against
 ``sensor_geometry.csv`` via :class:`~.geometry.DetectorGeometry`. From the raw
 pulses we form charge-weighted, per-event morphology summaries a physicist would
-use to describe *the shape and timing* of the light deposit (how eloncriteriond,
+use to describe *the shape and timing* of the light deposit (how elongated,
 how fast the light front moves, how spread in time, how concentrated the charge).
 
 Unlike the auxiliary/geometry features, these use **non-auxiliary pulses only**
@@ -55,7 +55,7 @@ from .geometry import DetectorGeometry
 # Only the scale matters here; the 1e4 offset cancels in every centred quantity.
 TIME_SCALE_NS = 3.0e4
 
-# Quality precut defaults (task ): >= 8 non-aux DOMs hit AND >= 3 strings.
+# Quality precut defaults: >= 8 non-aux DOMs hit AND >= 3 strings.
 DEFAULT_MIN_HIT_DOMS = 8
 DEFAULT_MIN_HIT_STRINGS = 3
 

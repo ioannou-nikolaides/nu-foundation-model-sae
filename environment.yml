@@ -12,6 +12,8 @@ dependencies:
   - numpy
   - pandas
   - scikit-learn
+  - scipy
+  - matplotlib
   - pyyaml
   - pip:
       - pytorch-lightning

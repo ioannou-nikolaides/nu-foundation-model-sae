@@ -1,5 +1,17 @@
 #!/usr/bin/env python
-"""Cross-seed cached causal analysis of uncertainty-head interventions through SAE latents."""
+"""Replication of the uncertainty-head interventions across dictionary seeds (Appendix C.5).
+
+Applies the single-latent and family-level removals and the writing
+interventions through SAE latents to the other dictionary seeds (display seeds
+2-4), reading saved layer-8 CLS activations and the trained uncertainty MLP
+instead of forwarding the backbone. A seed replicates an intervention when the
+M1 shift (mean shift in predicted log error) has the same sign as seed 1 and
+|M1_z| >= 2.
+
+Inputs: cached CLS activations, the uncertainty MLP checkpoint, per-seed
+dictionary checkpoints and family definitions. Outputs: per-seed intervention
+tables, verdicts and a Markdown summary.
+"""
 
 from __future__ import annotations
 
@@ -45,6 +57,8 @@ EXPECTED_FAMILY_SIZES = {
     3: {"clean_family": 180, "aux_family": 163, "clean_core": 3},
     4: {"clean_family": 158, "aux_family": 145, "clean_core": 2},
 }
+# Seed-1 M1 (mean shift in predicted log error) per removal, as reported in the paper (Appendix C.5).
+# "zero_*" keys denote removal of the named latent(s) (set to zero).
 PUBLISHED_SEED1_M1 = {
     "zero_zbc": 0.3103,
     "zero_zbcs": 0.0128,
@@ -500,7 +514,7 @@ def criterion_seed1_reproduction(
                     "intervention": intervention,
                     "class": cls_name,
                     "reason": (
-                        "clean_bright published criterion uses total_charge_min=160.0; "
+                        "clean_bright paper value (Appendix C.5) uses total_charge_min=160.0; "
                         f"current bright_threshold={float(bright_threshold):.6f}"
                     ),
                 }
@@ -527,7 +541,7 @@ def criterion_seed1_reproduction(
                     "type": "count",
                     "class": name,
                     "reason": (
-                        "clean_bright published count uses total_charge_min=160.0; "
+                        "clean_bright paper count uses total_charge_min=160.0; "
                         f"current bright_threshold={float(bright_threshold):.6f}"
                     ),
                 }
@@ -595,7 +609,7 @@ def write_markdown_report(
     )
 
     lines = [
-        "# Cross-Seed U-Head Causal Analysis set",
+        "# Uncertainty-Head Interventions Across Dictionary Seeds",
         "",
         f"Report threshold: clean_bright total_charge_min={float(bright_threshold):.6f}; clean_dim total_charge_max={DIM_THRESHOLD:.13f}.",
         "",
@@ -666,7 +680,7 @@ def main() -> None:
     ap.add_argument(
         "--cross-seed-config",
         type=Path,
-        default=Path("experiments/atlas/configs/concepts/cross_seed_brightness_support.yaml"),
+        default=Path("experiments/atlas/configs/concepts/brightness_support_replication.yaml"),
     )
     ap.add_argument("--output-dir", type=Path, default=None)
     ap.add_argument("--device", default=None)
@@ -678,7 +692,7 @@ def main() -> None:
         "--bright-threshold",
         type=float,
         default=DEFAULT_BRIGHT_THRESHOLD,
-        help="total_charge_min for clean_bright. Default preserves the published 160.0 criterion.",
+        help="total_charge_min for bright-clean events. Default preserves the paper criterion (Q_tot >= 160 p.e.).",
     )
     args = ap.parse_args()
 
@@ -711,10 +725,10 @@ def main() -> None:
     if args.seeds:
         selected = {int(x.strip()) for x in args.seeds.split(",") if x.strip()}
         if 1 not in selected:
-            raise SystemExit("Seed 1 must be selected because the published-number criterion is mandatory.")
+            raise SystemExit("Seed 1 must be selected because the seed-1 reproduction check is mandatory.")
         seed_entries = [entry for entry in seed_entries if int(entry["display_seed"]) in selected]
     if not any(int(entry["display_seed"]) == 1 for entry in seed_entries):
-        raise SystemExit("Seed 1 is required for the published-number criterion.")
+        raise SystemExit("Seed 1 is required for the seed-1 reproduction check.")
 
     print(f"Device: {device}", flush=True)
     print(f"Output: {out_dir}", flush=True)
@@ -722,16 +736,16 @@ def main() -> None:
     print(f"Bright threshold: {bright_threshold:.6f}", flush=True)
     if skip_bright_criterions:
         print(
-            "Skipping clean_bright seed-1 published criterions because --bright-threshold "
-            f"{bright_threshold:.6f} differs from published default {DEFAULT_BRIGHT_THRESHOLD:.1f}. "
-            "clean, auxiliary_dominated, and clean_dim criterions remain enforced.",
+            "Skipping clean_bright seed-1 reproduction checks because --bright-threshold "
+            f"{bright_threshold:.6f} differs from the paper default {DEFAULT_BRIGHT_THRESHOLD:.1f}. "
+            "clean, auxiliary_dominated, and clean_dim checks remain enforced.",
             flush=True,
         )
-    print(f"uncertainty MLP checkpoint: {args.u_mlp_checkpoint}", flush=True)
+    print(f"uncertainty MLP checkpoint: {args.uncertainty_head_checkpoint}", flush=True)
     print(f"Cache npz: {args.cache_npz}", flush=True)
 
-    u_mlp = helpers["_load_u_mlp"](Path(args.u_mlp_checkpoint), cfg, device)
-    head_frame = helpers["_load_head_frame"](Path(args.u_mlp_checkpoint), device)
+    u_mlp = helpers["_load_u_mlp"](Path(args.uncertainty_head_checkpoint), cfg, device)
+    head_frame = helpers["_load_head_frame"](Path(args.uncertainty_head_checkpoint), device)
     cache_ctx = helpers["_load_cached_context"](Path(args.cache_npz))
     metrics = cache_ctx["metrics"]
     delta_psi = cache_ctx["delta_psi"]

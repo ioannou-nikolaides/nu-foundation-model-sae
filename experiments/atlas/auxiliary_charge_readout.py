@@ -1,10 +1,13 @@
 #!/usr/bin/env python
-"""Fill the missing z973 high/low-charge AUROC in the PCA-vs-SAE table.
+"""High- vs low-charge AUROC of the brightness-associated support latent z_bs (973) and PC10 (Appendix B.3).
 
-This is a narrow companion to ``compare_pca_and_sparse_readouts.py``. It reuses the original
-PCA baseline config and metric helpers, loads the persisted L8 PCA model when
-available, recomputes PC10 as a consistency check, and scores SAE latent 973 on
-the same charge contrast and matched-control schemes.
+Companion to ``compare_pca_and_sparse_readouts.py`` for the PCA-vs-SAE comparison. It reuses the
+PCA baseline config and metric helpers, loads the persisted layer-8 PCA model when available
+(otherwise refits it on sae_train), recomputes PC10, and scores SAE latent 973 (z_bs) on the
+same total-charge contrast under the same matched-control schemes.
+
+Inputs: PCA baseline config, SAE checkpoint, optional PCA model file.
+Outputs: charge_latent_auroc.csv and charge_latent_auroc.json.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ import numpy as np
 import torch
 
 
-DEFAULT_CONFIG = Path("experiments/atlas/configs/pca_baseline_layer8.yaml")
+DEFAULT_CONFIG = Path("experiments/atlas/configs/pca_comparison.yaml")
 DEFAULT_PC = 10
 DEFAULT_LATENT = 973
 
@@ -96,7 +99,7 @@ def discover_pca_model(cfg: dict[str, Any], explicit: Path | None) -> Path | Non
 
     env_root = os.environ.get("NFM_ARTIFACT_ROOT")
     if env_root:
-        candidates.extend((Path(env_root) / "pca_baseline").glob("*/pca_model_layer8.npz"))
+        candidates.append(Path(env_root) / "reproduced" / "atlas" / "pca_model_layer8.npz")
 
     existing = sorted({p.resolve() for p in candidates if p.exists()}, key=lambda p: p.stat().st_mtime, reverse=True)
     return existing[0] if existing else None

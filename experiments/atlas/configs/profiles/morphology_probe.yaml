@@ -23,7 +23,7 @@ morphology:
   min_hit_doms: 8
   min_hit_strings: 3
 
-# Sparse-combination morphology probes. Default is the canonical L8 SAE; add L3
+# Sparse-combination morphology probes. Default is the layer-8 reference dictionary; add L3
 # by setting layers: [8, 3] and supplying sae_by_layer paths for both layers.
 probe:
   layers: [8]

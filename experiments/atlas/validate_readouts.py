@@ -1,8 +1,13 @@
 #!/usr/bin/env python
-"""Auxiliary/noise concept-isolation analysis for trained SAEs.
+"""Concept association and matched-control validation for SAE latents.
 
-The analysis ranks SAE latents by association with events dominated by
-auxiliary pulses. It is intentionally separate from SAE training/evaluation.
+Ranks latents by association (AUROC) with a binary event concept, e.g.
+auxiliary-dominated vs clean events, on a named split (discovery split
+concept_dev, validation split concept_test), then checks the candidates against
+the matched controls (Sec. 2.3, Appendix B.1). Kept separate from SAE
+training and evaluation.
+Inputs: config YAML (concept, controls, paths), checkpoint, event data.
+Outputs: candidate tables, plots, and summary.md in the output directory.
 """
 
 from __future__ import annotations
@@ -16,6 +21,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
@@ -59,7 +68,7 @@ def collect_activations_and_aux_metrics(
 
     Events are confined to ``[start, end)``. ``n_batches=None`` exhausts the
     window once (used when a named split defines the event set); an integer
-    keeps the legacy prespecified-count behaviour (wrapping around on StopIteration).
+    reads a fixed number of batches (wrapping around on StopIteration).
     The auxiliary-metric computation is shared with SAE-split materialization
     via :func:`batch_auxiliary_metrics`.
     """
@@ -229,8 +238,8 @@ def mask_from_cuts(metrics: Dict[str, np.ndarray], cuts: Dict[str, Any]) -> np.n
 def concept_masks(metrics: Dict[str, np.ndarray], concept: Dict[str, Any]) -> Tuple[str, str, np.ndarray, np.ndarray]:
     """Return positive/negative labels and masks.
 
-    Backward-compatible configs can still use `clean_f_aux_max` and
-    `noisy_f_aux_min`. New configs should prefer:
+    Configs may use `clean_f_aux_max` and `noisy_f_aux_min`, or the
+    positive/negative form:
 
         concept:
           positive: {name: ..., f_aux_min: ...}
@@ -289,7 +298,7 @@ def rank_latents(
             ),
         }
         row["delta"] = row["mean_positive"] - row["mean_negative"]
-        # Backward-compatible aliases for earlier broad noisy-vs-clean outputs.
+        # Aliases kept for the broad auxiliary-vs-clean output names.
         row["n_noisy"] = row["n_positive"]
         row["n_clean"] = row["n_negative"]
         row["base_noisy_rate"] = row["base_positive_rate"]
@@ -472,8 +481,8 @@ def write_summary(out_dir: Path, rows: List[Dict[str, Any]], controls: List[Dict
         "## Interpretation Stub",
         "",
         "- Check the plots and top-event tables before making any concept claim.",
-        "- A feature is still only a candidate unless later ablation/intervention shows a concept-specific effect.",
-        "- If top latents fail matched controls, treat them as possible size/charge/direction confounds.",
+        "- A feature is still only a candidate unless a later removal/intervention test shows a concept-specific effect.",
+        "- If top latents fail matched controls, treat them as possible brightness/charge/direction confounds.",
     ]
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n")
 

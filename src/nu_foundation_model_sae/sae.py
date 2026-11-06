@@ -1,11 +1,11 @@
-"""Top-K Sparse Autoencoder with the Step A/B optimizations.
+"""Top-K Sparse Autoencoder with dead-latent mitigations and BatchTopK.
 
-Step A:  encoder init = decoder transpose (anti-dead), AuxK auxiliary loss for
-          dead-latent revival, Adam beta1=0 (threaded via train.py).
-Step B:  BatchTopK (batch-level top-(B*k) in training, learned threshold theta
+Dead-latent mitigations: encoder init = decoder transpose, AuxK auxiliary loss
+          for dead-latent revival, Adam beta1=0 (threaded via train.py).
+BatchTopK:  BatchTopK (batch-level top-(B*k) in training, learned threshold theta
           at inference for adaptive per-event L0).
 
-Review-relevant invariants:
+Invariants:
 - Main loss uses only main-path `z` and `x_hat`; aux is added with coefficient
   `aux_coef` and never modifies the main reconstruction.
 - Activity buffer (`steps_since_active`) tracks main-path firings only; latents

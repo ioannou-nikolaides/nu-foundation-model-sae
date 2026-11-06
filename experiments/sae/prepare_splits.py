@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Materialize the per-split activation cache in a single backbone pass.
 
-Run once before the hyperparameter sweep, seed sweep, reference training and concept analyses so
-every downstream driver loads identical cached events instead of re-running the
-PolarBERT backbone over the (large) split windows.
+Run once before AuxK hyperparameter selection, the expansion and sparsity grid, the dictionary-seed
+runs, reference-dictionary training and the concept analyses, so every downstream driver loads
+identical cached events instead of re-running the PolarBERT backbone over the (large) split windows.
+Inputs: a config with the checkpoint and data paths. Outputs: one activation cache per split and layer.
 
     python -m experiments.sae.prepare_splits --config experiments/sae/configs/dictionary_selection.yaml \
         --splits sae_train,sae_reconstruction_val,concept_dev,concept_test,causal_test \

@@ -1,13 +1,16 @@
 #!/usr/bin/env python
-"""Detector-geometry concept-isolation analysis for trained SAEs.
+"""Association step and matched-control validation for detector-geometry read-outs (Appendix B.4).
 
 Ranks SAE latents by association with a detector-geometry contrast (default:
 outer vs inner events by charge-weighted radius ``r_c``), with matched controls
-on kinematic / charge / auxiliary confounds that must NOT define the concept.
+on kinematic / charge / auxiliary confounds that must not define the concept.
+Also used for the detector-depth read-out (z_depth, layer 2) via the depth contrast configs.
 
 Geometry features require per-pulse sensor positions, which the activation cache
 does not store, so this runs a single backbone pass that emits event-aligned
 activations + auxiliary metrics + geometry metrics together.
+
+Outputs: candidate_latents.csv, control tables, top-event tables, plots/ and summary.md.
 """
 
 from __future__ import annotations
@@ -20,6 +23,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
@@ -287,9 +294,9 @@ def write_summary(out_dir: Path, rows: List[Dict[str, Any]], cfg: Dict[str, Any]
     concept_name = cfg.get("concept_name", "Detector-Geometry")
     variable = cfg["concept"]["variable"]
     lines = [
-        f"# {concept_name} Concept Isolation",
+        f"# {concept_name} Association and Matched-Control Validation",
         "",
-        "Terminology: all hits here are candidate features, not validated features.",
+        "Terminology: all hits here are candidate read-outs, not validated read-outs.",
         "",
         f"Concept variable: `{variable}` (percentile contrast)",
         f"Events: {rows[0]['n_events'] if rows else 0}",
@@ -311,13 +318,13 @@ def write_summary(out_dir: Path, rows: List[Dict[str, Any]], cfg: Dict[str, Any]
         )
     lines += [
         "",
-        "## Interpretation Stub",
+        "## Interpretation",
         "",
         "- Candidates passing association + matched controls are **candidate inner/outer "
-        "detector-geometry features**, not validated features.",
+        "detector-geometry read-outs**, not validated read-outs.",
         "- A high `max|confound corr|` (n_pulses, total_charge, f_aux, q_aux, zenith, azimuth) "
         "flags a possible confound: label as a *confounded geometry candidate*.",
-        "- Confirm with the geometry response profile and, finally, causal ablation in the "
+        "- Confirm with the geometry response profile and, finally, a causal removal test in the "
         "corresponding detector region before any geometry claim.",
     ]
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n")
@@ -395,10 +402,10 @@ def main() -> None:
     z = encode_sae(sae, acts, mu, sigma, device, batch_size)
     print(f"z shape: {z.shape}")
 
-    # Prespecified-energy (or other) band restriction: keep only events inside the given
-    # quantile windows of confound variables, computed BEFORE the concept percentiles.
-    # This removes the charge/multiplicity confound by construction — any geometry
-    # signal that survives within a narrow (total_charge, n_pulses) band is genuine.
+    # Optional band restriction: keep only events inside the given quantile windows of
+    # confound variables, computed before the concept percentiles. This removes the
+    # charge/multiplicity confound by construction: a geometry signal that survives within a
+    # narrow (total_charge, n_pulses) band cannot be explained by those variables.
     restrict = cfg["concept"].get("restrict")
     if restrict:
         keep = np.ones(z.shape[0], dtype=bool)
@@ -428,7 +435,7 @@ def main() -> None:
         "z_split": geo.z_split, "r_split": geo.r_split,
         "n_deepcore_doms": int(geo.deepcore_mask.sum()),
     })
-    print(f"Wrote geometry isolation outputs to {out_dir}")
+    print(f"Wrote geometry validation outputs to {out_dir}")
     print("Top candidate rows:")
     print(json.dumps(rows[:5], indent=2, default=str))
 

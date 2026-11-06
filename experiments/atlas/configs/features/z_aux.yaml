@@ -2,16 +2,16 @@ device: auto
 
 experiment_name: latent_195_auxiliary_dominated_validation
 latent_id: 195
-concept_name: auxiliary_dominated_dominated
+concept_name: auxiliary_dominated
 
-# exp=4 final SAE (reference dictionary). Dominant auxiliary-strong feature.
-# Isolation:
+# Reference dictionary (expansion 4, k=16, seed 1). Dominant auxiliary read-out z_aux (195).
+# Association step (concept_dev):
 #   AUROC = 0.832, delta = 1.103, top-1% enrichment = 7.07x
 #   firing rate = 0.493, min_control_auroc = 0.827, survives_controls = True
 # Response profile:
 #   cts = -0.113, ams = 0.709, css = 1.00 (auxiliary-monotonic)
-# Latent 195 survives matched controls in the strict aux contrast. It is dense (fires on 49% of events) — validation will check whether
-# the survival is genuine or driven by a residual confound.
+# z_aux survives the matched controls in the strict auxiliary contrast. It is dense (fires on 49% of events);
+# validation checks whether the survival is genuine or driven by a residual confound.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -22,14 +22,14 @@ paths:
 
 activations:
   layer: 8
-  split: concept_test        # paper-grade disjoint split
+  split: concept_test        # validation split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
   random_seed: 123
 
 positive_class:
-  name: auxiliary_dominated_f90_auxiliary_charge_fraction_80
+  name: auxiliary_dominated
   cuts:
     f_aux_min: 0.90
     q_aux_min: 0.80
@@ -93,7 +93,7 @@ causal_ablation:
     mode: matched_firing_rate
     n: 20
   report_subsets:
-    - auxiliary_dominated_f90_auxiliary_charge_fraction_80
+    - auxiliary_dominated
     - clean_f05_q05
     - all_events
 

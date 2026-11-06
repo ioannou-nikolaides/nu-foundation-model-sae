@@ -1,20 +1,23 @@
 #!/usr/bin/env python
-"""Analysis C -- concept robustness across the architecture grid (existing ckpts).
+"""Robustness of the named read-outs across dictionaries (Sec. 3.3, Appendix B.5).
 
-For each L8 dictionary {exp4/k8, exp4/k32, exp8/k16, exp2/k16} plus the canonical
-exp4/k16 (which doubles as the lineage criterion), reuse the FROZEN drivers verbatim
-(only SAE_CHECKPOINT / --sae-checkpoint changes):
+For each layer-8 dictionary in {expansion 4 / k=8, expansion 4 / k=32, expansion 8 / k=16,
+expansion 2 / k=16} plus the reference dictionary (expansion 4, k=16, seed 1), which doubles as
+the sanity criterion, the existing association and response-profile steps are rerun with only the
+SAE checkpoint changed:
   - run_response_profile (auxiliary_charge_response) -> per-latent ams -> f_aux
-    landscape counts (|ams|>=0.85 both sides, threshold scaled by hidden/1024);
-  - run_isolation (clean_vs_auxiliary_dominated) on concept_dev + concept_test
+    landscape counts (|ams| >= 0.85 on both sides, threshold scaled by hidden/1024);
+  - matched-control validation (clean_vs_auxiliary_dominated) on concept_dev + concept_test
     -> best clean analog dev/test AUROC + min control AUROC;
-  - run_isolation (auxiliary_dominated) -> aux analog.
-NO causal step (per spec).
+  - matched-control validation (auxiliary_dominated) -> auxiliary analog.
+No causal step is run.
 
-Criterion: canonical exp4/k16 reproduces 640's published clean AUROC (~0.913 dev).
-Pre-registered verdict (report time): concept is "grid-robust" iff every evaluable
-dictionary has a control-surviving clean analog with test AUROC >= 0.80 and a
-bimodal landscape (>=100/>=100 scaled by hidden/1024).
+Sanity criterion: the reference dictionary reproduces the clean-event AUROC of z_bc (latent 640),
+about 0.913 on concept_dev. A concept counts as robust across the grid if every evaluable
+dictionary has a clean analog that survives the matched controls with test AUROC >= 0.80 and a
+bimodal landscape (>= 100 latents on each side, scaled by hidden/1024).
+
+Inputs: SAE checkpoints under --sae-root. Outputs: per-dictionary directories, manifest.json.
 """
 
 from __future__ import annotations
@@ -38,8 +41,8 @@ GRID = {  # name -> (checkpoint rel path, hidden_dim)
     "exp2_k16": ("sae_layer8_seed1_exp2_k16.pt", 512),
 }
 CLEAN_CFG = "experiments/atlas/configs/concepts/clean_vs_auxiliary_dominated.yaml"
-AUX_CFG = "experiments/atlas/configs/concepts/auxiliary_dominated.yaml"
-PROFILE_CFG = "experiments/atlas/configs/profiles/auxiliary_charge_response.yaml"
+AUX_CFG = "experiments/atlas/configs/concepts/auxiliary_dominated_vs_clean.yaml"
+PROFILE_CFG = "experiments/atlas/configs/profiles/response_profiles.yaml"
 AMS_THR = 0.85
 LANDSCAPE_BASE = 100  # per 1024 hidden units
 
@@ -109,7 +112,7 @@ def main():
               "--config", PROFILE_CFG, "--sae-checkpoint", str(ckpt(name)),
               "--output-dir", str(prof_dir)], ckpt(name), sdir / "profile.log")
         landscape = _landscape_counts(prof_dir / "response_scores.csv", hidden)
-        # clean isolation dev + test
+        # clean-event validation on dev + test
         cd = sdir / "clean_dev"; ct = sdir / "clean_test"
         _run([sys.executable, "experiments/atlas/validate_readouts.py",
               "--config", CLEAN_CFG, "--sae-checkpoint", str(ckpt(name)),
@@ -117,7 +120,7 @@ def main():
         _run([sys.executable, "experiments/atlas/validate_readouts.py",
               "--config", CLEAN_CFG, "--sae-checkpoint", str(ckpt(name)),
               "--split", "concept_test", "--output-dir", str(ct)], ckpt(name), sdir / "clean_test.log")
-        # aux isolation dev
+        # auxiliary-dominated validation on dev
         ad = sdir / "aux_dev"
         _run([sys.executable, "experiments/atlas/validate_readouts.py",
               "--config", AUX_CFG, "--sae-checkpoint", str(ckpt(name)),
@@ -137,15 +140,15 @@ def main():
             manifest.data["criterion"] = criterion; manifest._flush()
             print(json.dumps({"criterion": criterion}, indent=2), flush=True)
             if not criterion["passed"]:
-                raise RuntimeError(f"canonical lineage criterion failed: clean_dev_auroc={cdv}")
+                raise RuntimeError(f"reference-dictionary sanity criterion failed: clean_dev_auroc={cdv}")
         return row
 
-    # criterion + canonical row first
+    # sanity criterion on the reference dictionary first
     criterion = run_step("criterion_canonical", lambda sdir: per_dict("exp4_k16_canonical", sdir, is_criterion=True), manifest, out_dir)
     if criterion is None:
-        (out_dir / "CRITERION_NOT_MET.txt").write_text("canonical exp4/k16 lineage criterion failed; dictionary-robustness analysis skipped.")
+        (out_dir / "CRITERION_NOT_MET.txt").write_text("reference dictionary (expansion 4, k=16) sanity criterion failed; dictionary-robustness analysis skipped.")
         manifest.data["finished"] = time.strftime("%Y-%m-%d %H:%M:%S"); manifest._flush()
-        print("CRITERION FAILED -> dictionary-robustness analysis skipped", flush=True); return
+        print("SANITY CRITERION FAILED -> dictionary-robustness analysis skipped", flush=True); return
 
     for name in ("exp4_k8", "exp4_k32", "exp8_k16", "exp2_k16"):
         if not ckpt(name).exists():

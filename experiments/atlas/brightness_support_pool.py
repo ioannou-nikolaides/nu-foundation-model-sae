@@ -1,11 +1,13 @@
 #!/usr/bin/env python
-"""Exhaustive z_bs dense-pool sweep.
+"""Exhaustive removal sweep over the dense charge-monotonic pool (z_bs search).
 
 Ranking dense charge-monotonic latents by decoder-norm share is degenerate
-because the SAE decoder columns are unit-normalized. This driver therefore
-does not pre-select candidates: it ablates every member
-of each seed's dense charge-monotonic pool, plus the geometric analog, using the
-same frozen data splits, cuts, device, and intervention helper path.
+because the SAE decoder columns are unit-normalized. This script therefore
+does not pre-select candidates: it removes every member of each dictionary
+seed's dense charge-monotonic pool, plus the geometric analogue, using the
+same data splits, cuts, device, and intervention helpers as
+replicate_brightness_support. It supports the identification of the
+brightness-associated support latent z_bs (Appendix C.2).
 """
 
 from __future__ import annotations
@@ -91,7 +93,7 @@ def _rank_sweep_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def build_support_coordinate_summary(sweep_rows: list[dict[str, Any]], reported_support_coordinate: int) -> dict[str, Any]:
-    """Select the max-clean-delta support_coordinate and summarize its nearest competitor."""
+    """Select the support coordinate with maximal clean-event delta and summarize its nearest competitor."""
     ranked = _rank_sweep_rows(sweep_rows)
     if not ranked:
         raise ValueError("Cannot select a support_coordinate from an empty sweep.")
@@ -288,9 +290,9 @@ def main() -> None:
     for p in head.parameters():
         p.requires_grad = False
 
-    # concept_dev is the frozen discovery/dev split used by the response-score
-    # inputs and by the prior run's cache path. It is intentionally not used for
-    # intervention deltas, which stay on causal_test below.
+    # concept_dev (discovery split) supplies the response-score inputs and the
+    # activation cache path. It is not used for intervention deltas, which are
+    # computed on causal_test below.
     _acts, _d, _c, _l, _metrics_dev, _m = collect_or_load_split(
         model=backbone,
         data_dir=Path(cfg["paths"]["data_dir"]),

@@ -1,7 +1,9 @@
 #!/usr/bin/env python
-"""Production grid search for Top-K SAEs.
+"""Train Top-K / BatchTopK sparse dictionaries over a grid of layers, k, expansion, learning rate and seed.
 
-Reads a YAML config (see ``configs/dictionary_selection.yaml`` for the schema). All
+Supports Sec. 2.2 and Tables 1-2 (expansion and sparsity grid, dictionary seeds, per-layer
+dictionaries, reference dictionary). Reads a YAML config (see
+``experiments/sae/configs/dictionary_selection.yaml`` for the schema). All
 substantive logic lives in :func:`nu_foundation_model_sae.experiments.run_grid`.
 
     python -m experiments.sae.train_dictionary --config experiments/sae/configs/reference_dictionary.yaml

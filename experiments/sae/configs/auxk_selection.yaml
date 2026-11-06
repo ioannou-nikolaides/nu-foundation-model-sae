@@ -1,4 +1,4 @@
-# AuxK hyperparameter sweep — verifies that the AuxK hyperparameters are in a sane
+# AuxK hyperparameter selection (Table 2): checks that the AuxK hyperparameters are in a sensible
 # regime. Critical: encoder_init is held OFF so AuxK actually fires (when
 # enc-init is on, dead latents are eliminated and AuxK never engages).
 
@@ -20,8 +20,8 @@ matched:
   seed:      1
 
 activations:
-  # Validate the AuxK hyperparameters on the paper windows (the 750k
-  # sae_train, monitored on sae_reconstruction_val), loaded from the cache.
+  # Select the AuxK hyperparameters on the 750k-event sae_train split, monitored on
+  # sae_reconstruction_val, loaded from the cache.
   train_split:     sae_train
   val_split:       sae_reconstruction_val
   use_cache:       true
@@ -33,13 +33,13 @@ activations:
 sae:
   aux_k:                512
   aux_coef:             0.03125
-  dead_steps_threshold: 2048      # 256 tuned at 131k events, scaled ~7x for 750k
+  dead_steps_threshold: 2048      # 256 was tuned at 131k events; the grid below also tests ~7x-scaled values
 
 hyperparameter_sweep:
   enc_init: false                                            # force AuxK to engage
   aux_coef:              [0.0, 0.00391, 0.01562, 0.03125, 0.0625, 0.125, 0.25]
-  # dead_steps scaled to the training-set size: at 750k events there are ~1465
-  # steps per epoch, so these values span the same epoch fractions as smaller-scale sweeps.
+  # At 750k events there are ~1465 steps per epoch; the dead_steps values below span
+  # fractions of an epoch up to several epochs.
   dead_steps_threshold:  [256, 1024, 2048, 8192, 16384]
   aux_k:                 [64, 256, 512]
 

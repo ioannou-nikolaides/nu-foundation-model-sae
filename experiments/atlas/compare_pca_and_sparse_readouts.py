@@ -1,10 +1,10 @@
 #!/usr/bin/env python
-"""PCA baseline for the L8 SAE concept-validation comparison (CPU, cache-only).
+"""PCA baseline for the layer-8 SAE comparison (Appendix B.3; CPU, cache-only).
 
 Fits PCA on ``sae_train`` CLS activations in the SAE's normalized frame, ranks
 components per concept on ``concept_dev``, validates the selected components on
 ``concept_test``, profiles confounds and reconstruction fidelity, and emits the
-PCA-vs-SAE comparison scaffolding. The causal/ablation half runs separately on
+PCA-vs-SAE comparison table. The causal removal half runs separately on
 GPU (the PCA component removal driver) and consumes ``pca_model_layer8.npz`` +
 ``selected_components.json`` written here.
 
@@ -296,7 +296,7 @@ def sae_crosscheck(
     cfg: Dict[str, Any], device: torch.device,
     acts_test: np.ndarray, metrics_test: Dict[str, np.ndarray], charge_test: np.ndarray,
 ) -> Dict[int, Dict[str, float]]:
-    """Encode the canonical SAE on the SAME test events and score the reference
+    """Encode the reference dictionary on the same test events and score the reference
     latents on their concepts, so the PCA-vs-SAE table is on identical events."""
     from experiments.atlas.validate_readouts import encode_sae, load_sae
     sae, mu, sigma, _ = load_sae(Path(cfg["paths"]["sae_checkpoint"]), device)
@@ -489,7 +489,7 @@ def main() -> None:
         })
     write_csv(out_dir / "pca_vs_sae_summary.csv", summary_rows)
 
-    # --- selected components for the ablation ---
+    # --- selected components for the removal test ---
     selected_json = {
         "layer": layer,
         "pca_model": str((out_dir / "pca_model_layer8.npz").resolve()),

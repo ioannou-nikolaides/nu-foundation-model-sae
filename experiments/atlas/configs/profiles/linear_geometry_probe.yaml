@@ -19,13 +19,13 @@ geometry:
   z_split: median
   r_split: median
 
-# Linear-probe ceiling for geometry targets. Full layer sweep (0 = post-embedding,
-# 1..8 = transformer-block outputs) to compare against the DIRECTION probe
+# Linear-probe baseline for geometry targets. Full layer sweep (0 = post-embedding,
+# 1..8 = transformer-block outputs) to compare against the direction probe
 # (which crystallizes at layer 3): where is detector geometry — hit positions, not
-# the inferred direction — decodable, and does the L8 SAE dictionary capture it?
+# the inferred direction — decodable, and does the layer-8 dictionary capture it?
 probe:
   layers: [0, 1, 2, 3, 4, 5, 6, 7, 8]
-  sae_layer: 8            # SAE was trained on L8 CLS
+  sae_layer: 8            # SAE was trained on layer-8 CLS
   ridge_alpha: 1.0
   train_split: concept_dev
   test_split: concept_test

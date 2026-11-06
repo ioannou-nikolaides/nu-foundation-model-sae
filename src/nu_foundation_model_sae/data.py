@@ -83,7 +83,7 @@ def batch_auxiliary_metrics(
 ) -> Dict[str, np.ndarray]:
     """Per-event auxiliary/charge/direction metrics derived from raw features.
 
-    Shared by SAE-split materialization and the concept-validation scripts so
+    Shared by SAE-split materialization and the concept-validation modules so
     that every consumer computes f_aux/q_aux/etc. identically.
     """
     bsz, seq_len, _ = x.shape
@@ -135,7 +135,7 @@ def collect_cls_activations(
 
     Events are confined to ``[start, end)`` (passed straight to
     ``IceCubeDataset``). With ``n_batches=None`` the window is exhausted in a
-    single pass (the paper-grade "collect the whole split" mode); with an
+    single pass (the "collect the whole split" mode); with an
     integer ``n_batches`` the legacy behaviour is preserved, wrapping around on
     ``StopIteration`` only when more batches than the window holds are requested.
 

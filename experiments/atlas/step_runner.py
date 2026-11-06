@@ -1,5 +1,5 @@
 """Shared helpers for the dictionary-comparison drivers: guarded step runner,
-atomic array writes and frozen backbone/head loading."""
+atomic array writes and loading of the frozen backbone and direction head."""
 
 from __future__ import annotations
 

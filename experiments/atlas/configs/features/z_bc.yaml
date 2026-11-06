@@ -4,14 +4,14 @@ experiment_name: latent_640_clean_validation
 latent_id: 640
 concept_name: clean_dominated
 
-# exp=4 final SAE (reference dictionary). Primary clean-readout feature.
-# Isolation:
+# Reference dictionary (expansion 4, k=16, seed 1). Primary clean-event read-out z_bc (640).
+# Association step (concept_dev):
 #   AUROC = 0.913, delta = 1.002, top-1% enrichment = 15.40x
 #   firing rate = 0.139, min_control_auroc = 0.818, survives_controls = True
 # Response profile:
 #   cts = 0.945, ams = -0.988, css = 1.00 (charge-stable clean feature)
 # Dominant clean-readout latent; it survives all controls. The concept is spread over
-# several latents at expansion=4.
+# several latents at expansion 4.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -22,7 +22,7 @@ paths:
 
 activations:
   layer: 8
-  split: concept_test        # paper-grade disjoint split
+  split: concept_test        # validation split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
@@ -35,7 +35,7 @@ positive_class:
     q_aux_max: 0.05
 
 negative_class:
-  name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+  name: auxiliary_f80_q80
   cuts:
     f_aux_min: 0.80
     q_aux_min: 0.80
@@ -94,7 +94,7 @@ causal_ablation:
     n: 20
   report_subsets:
     - clean_f05_q05
-    - auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+    - auxiliary_f80_q80
     - all_events
 
 thresholds:

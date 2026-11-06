@@ -1,7 +1,7 @@
 """Per-bin response profiling for SAE latents.
 
 Profiles how latent activations vary across auxiliary-fraction, charge-auxiliary-fraction,
-total-charge, and pulse-count bins. Computes pattern scores (clean-threshold,
+total-charge, and pulse-count bins. Computes pattern scores (clean-threshold [brightness-associated support],
 aux-monotonic, intermediate-regime, charge-stable) and rank stability.
 """
 
@@ -267,12 +267,12 @@ def compute_response_scores(
 
     css = (in_top / n_valid).astype(np.float64) if n_valid > 0 else np.zeros(D)
 
-    # ── charge response scores (energy-proxy axis) ─────────────────────────
+    # ── charge response scores (total charge Q_tot axis) ─────────────────────────
     # Symmetric to the f_aux scores but over the charge variable's bins.
     #   charge_monotonic_score (chms): Spearman of mean activation vs charge bin
-    #       center — +1 fires more at high charge/energy, -1 at low charge/energy.
+    #       center — +1 fires more at high charge, -1 at low charge.
     #   charge_peak_score (chps): activation peaks at an intermediate charge level
-    #       (high in middle bins, low at the extremes) — charge-band-specific feature.
+    #       (high in middle bins, low at the extremes) — charge-band-specific latent.
     # Requires charge bins that resolve the dynamic range (use binning: log_width).
     ch_centers = bin_info[charge_var]["centers"]
     ch_mean    = profiles[charge_var]["mean_act"]   # (n_bins, D)

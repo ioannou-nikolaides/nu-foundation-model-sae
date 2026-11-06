@@ -29,8 +29,8 @@ causal_ablation:
   split: causal_test
   n_fidelity_events: 8192
   replacement: zero
-  # Top latents from the depth isolation. NB: set targets here, not via the
-  # TARGET_LATENTS env — commas in a batch --export value are parsed as var separators.
+  # Top latents from the detector-depth association step. Set targets here, not
+  # via the TARGET_LATENTS environment variable.
   target_latents: [171, 69, 469]
   control_latents:
     mode: matched_firing_rate

@@ -1,10 +1,13 @@
 #!/usr/bin/env python
-"""Cross-seed z_bs replication driver.
+"""Replication of the brightness-associated support latent z_bs across dictionary seeds.
 
-This adds the missing cross-seed replication arm for z_bs: seed-1 latent 973,
-the dense charge/reconstruction-load direction. It follows the seed-3 core
-diagnosis conventions but loops over display seeds 1..4 and separates each seed
-into checkpointable steps.
+Replicates z_bs (seed-1 latent 973), the dense charge-tracking direction, in
+the four dictionary seeds (display seeds 1-4; Appendix C.2). Matches the
+analogue of z_bs in each seed by decoder cosine, then runs removal and dose
+response tests (z -> s z). Each seed is split into checkpointable steps
+whose results are cached in a manifest.
+Inputs: config YAML, one SAE checkpoint per seed, concept and causal splits.
+Outputs: per-seed tables and JSON, and a cross-seed summary.
 """
 
 from __future__ import annotations

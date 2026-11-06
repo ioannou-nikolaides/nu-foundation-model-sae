@@ -4,14 +4,14 @@ experiment_name: latent_1006_clean_validation
 latent_id: 1006
 concept_name: clean_dominated
 
-# exp=4 final SAE (reference dictionary). Secondary clean-readout feature.
-# Isolation:
+# Reference dictionary (expansion 4, k=16, seed 1). Secondary clean-event read-out z'_bc (1006).
+# Association step (concept_dev):
 #   AUROC = 0.698, delta = 0.532, top-1% enrichment = 14.94x
 #   firing rate = 0.087, min_control_auroc = 0.699, survives_controls = True
 # Response profile:
 #   cts = 0.518, ams = -0.830, css = 1.00 (charge-stable clean feature)
-# Weaker than 640 but survives controls and is sparsely firing — confirms the clean-readout
-# concept distributes across at least two control-surviving latents at expansion=4.
+# Weaker than z_bc but survives controls and is sparsely firing — confirms the clean-readout
+# concept is distributed across at least two latents that survive the matched controls at expansion 4.
 
 paths:
   checkpoint: ${POLARBERT_CHECKPOINT}
@@ -22,7 +22,7 @@ paths:
 
 activations:
   layer: 8
-  split: concept_test        # paper-grade disjoint split
+  split: concept_test        # validation split
   use_cache: true
   n_batches: 512
   data_batch_size: 256
@@ -35,7 +35,7 @@ positive_class:
     q_aux_max: 0.05
 
 negative_class:
-  name: auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+  name: auxiliary_f80_q80
   cuts:
     f_aux_min: 0.80
     q_aux_min: 0.80
@@ -94,7 +94,7 @@ causal_ablation:
     n: 20
   report_subsets:
     - clean_f05_q05
-    - auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80
+    - auxiliary_f80_q80
     - all_events
 
 thresholds:

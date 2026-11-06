@@ -1,10 +1,12 @@
 #!/usr/bin/env python
-"""Cross-seed replication of headline clean/auxiliary SAE latents.
+"""Replication of the clean-event and auxiliary read-out latents across dictionary seeds.
 
-This is a thin orchestration layer over the existing concept-validation pieces:
-isolation rankings, feature-validation matched controls, and single-latent SAE
-causal ablations. It adds seed looping, decoder-cosine analog matching, f_aux
-landscape counts, and cross-seed summary/report outputs.
+Thin orchestration over the concept-validation pieces: association rankings,
+matched-control validation, and single-latent removal tests. It adds seed
+looping (display seeds 1-4), decoder-cosine analogue matching, f_aux landscape
+counts, and cross-seed summary and report outputs (Sec. 3.3, Appendix B.5, C.2).
+Inputs: config YAML, one SAE checkpoint per seed, concept and causal splits.
+Outputs: per-seed tables and a cross-seed summary.
 """
 
 from __future__ import annotations
@@ -106,31 +108,31 @@ def concept_specs() -> dict[str, dict[str, Any]]:
         "clean": {
             "concept_name": "clean_dominated",
             "positive_class": {"name": "clean_f05_q05", "cuts": {"f_aux_max": 0.05, "q_aux_max": 0.05}},
-            "negative_class": {"name": "auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80", "cuts": {"f_aux_min": 0.80, "q_aux_min": 0.80}},
+            "negative_class": {"name": "auxiliary_f80_q80", "cuts": {"f_aux_min": 0.80, "q_aux_min": 0.80}},
             "isolation_concept": {
                 "positive": {"name": "clean_f05_q05", "f_aux_max": 0.05, "q_aux_max": 0.05},
-                "negative": {"name": "auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80", "f_aux_min": 0.80, "q_aux_min": 0.80},
+                "negative": {"name": "auxiliary_f80_q80", "f_aux_min": 0.80, "q_aux_min": 0.80},
                 "strongly_noisy_f_aux_min": 0.80,
             },
             "controls": common_controls,
             "artifact_checks": artifact_checks,
             "success_min_test_auroc": 0.85,
             "causal_positive_subset": "clean_f05_q05",
-            "causal_negative_subset": "auxiliary_dominated_auxiliary_fraction_80_auxiliary_charge_fraction_80",
+            "causal_negative_subset": "auxiliary_f80_q80",
         },
         "auxiliary": {
-            "concept_name": "auxiliary_dominated_dominated",
-            "positive_class": {"name": "auxiliary_dominated_f90_auxiliary_charge_fraction_80", "cuts": {"f_aux_min": 0.90, "q_aux_min": 0.80}},
+            "concept_name": "auxiliary_dominated",
+            "positive_class": {"name": "auxiliary_dominated", "cuts": {"f_aux_min": 0.90, "q_aux_min": 0.80}},
             "negative_class": {"name": "clean_f05_q05", "cuts": {"f_aux_max": 0.05, "q_aux_max": 0.05}},
             "isolation_concept": {
-                "positive": {"name": "auxiliary_dominated_f90_auxiliary_charge_fraction_80", "f_aux_min": 0.90, "q_aux_min": 0.80},
+                "positive": {"name": "auxiliary_dominated", "f_aux_min": 0.90, "q_aux_min": 0.80},
                 "negative": {"name": "clean_f05_q05", "f_aux_max": 0.05, "q_aux_max": 0.05},
                 "strongly_noisy_f_aux_min": 0.90,
             },
             "controls": common_controls,
             "artifact_checks": artifact_checks,
             "success_min_test_auroc": 0.75,
-            "causal_positive_subset": "auxiliary_dominated_f90_auxiliary_charge_fraction_80",
+            "causal_positive_subset": "auxiliary_dominated",
             "causal_negative_subset": "clean_f05_q05",
         },
     }
@@ -396,9 +398,9 @@ def write_markdown_report(out_dir: Path, summary_rows: list[dict[str, Any]], see
     lines = [
         "# Cross-Seed Replication of Headline SAE Latents",
         "",
-        "SAE architecture: exp=4, k=16, L8 CLS. Discovery uses `concept_dev`, held-out",
-        "validation uses `concept_test`, and causal ablation uses the historical 8,192-event",
-        "`causal_test` sample needed to reproduce the published numbers.",
+        "Dictionary: expansion 4, k=16, layer-8 CLS. Discovery uses `concept_dev`, held-out",
+        "validation uses `concept_test`, and causal removal uses an 8,192-event",
+        "`causal_test` sample.",
         "",
         "## Seed Checkpoints",
         "",
@@ -428,10 +430,10 @@ def write_markdown_report(out_dir: Path, summary_rows: list[dict[str, Any]], see
         )
     lines += [
         "",
-        "## Frozen Criteria",
+        "## Replication Criteria",
         "",
-        "- Clean replication: held-out AUROC >= 0.85, all evaluable matched-control schemes survive, causal ablation is not concept-causal.",
-        "- Auxiliary replication: held-out AUROC >= 0.75, all evaluable matched-control schemes survive, causal ablation is null or anti-causal.",
+        "- Clean replication: held-out AUROC >= 0.85, all evaluable matched-control schemes survive, causal removal is not concept-causal.",
+        "- Auxiliary replication: held-out AUROC >= 0.75, all evaluable matched-control schemes survive, causal removal is null or anti-causal.",
         "- Landscape replication: at least 100 f_aux-clean-monotonic and at least 100 f_aux-auxiliary-monotonic latents at |ams| >= 0.85.",
         "",
         "Rows for secondary clean latents are reported for analog tracking but do not by themselves determine the per-seed clean replication criterion.",
@@ -486,7 +488,7 @@ def main() -> None:
     )
     head = build_directional_head(backbone, Path(cfg["paths"]["checkpoint"]), cfg, device)
     if head is None:
-        raise SystemExit("No directional head found; causal ablation unavailable.")
+        raise SystemExit("No directional head found; causal removal unavailable.")
 
     # Collect split activations once; SAE encoding is per checkpoint.
     split_tensors: dict[str, tuple[torch.Tensor, dict[str, np.ndarray]]] = {}
@@ -500,7 +502,7 @@ def main() -> None:
         )
         split_tensors[split] = (acts, metrics)
 
-    # Reproduce the historical causal sample used by validate_feature.py.
+    # Draw the causal fidelity sample (same RNG protocol as the other removal scripts).
     c_start, c_end = resolve_split("causal_test")
     causal_n = int(cfg["causal_ablation"].get("n_events", 8192))
     np.random.seed(seed)
